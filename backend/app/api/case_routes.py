@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field
 
-from app.api.deps import Body, Cases, Officer
+from app.api.deps import Body, Cases, Imports, Officer
 from app.core.errors import AppError
 
 router = APIRouter(prefix="/api/cases")
@@ -98,6 +98,27 @@ def correct_type(case_id: UUID, file_id: UUID, body: CorrectedType, who: Officer
 @router.post("/{case_id}/parse", status_code=202)
 def confirm_parse(case_id: UUID, body: Selection, who: Officer, cases: Cases) -> dict[str, str]:
     return {"job_id": cases.confirm_parse(who, str(case_id), [str(i) for i in body.file_ids])}
+
+
+class Columns(Body):
+    mapping: dict[str, int] = Field(max_length=40)
+
+
+@router.get("/{case_id}/imports")
+def import_summary(case_id: UUID, who: Officer, imports: Imports) -> list[dict[str, Any]]:
+    return imports.summary(who, str(case_id))
+
+
+@router.get("/{case_id}/files/{file_id}/rejected")
+def rejected_rows(case_id: UUID, file_id: UUID, who: Officer, imports: Imports) -> list[dict[str, Any]]:
+    return imports.rejected(who, str(case_id), str(file_id))
+
+
+@router.post("/{case_id}/files/{file_id}/mapping", status_code=202)
+def confirm_columns(
+    case_id: UUID, file_id: UUID, body: Columns, who: Officer, imports: Imports
+) -> dict[str, str]:
+    return {"job_id": imports.confirm_columns(who, str(case_id), str(file_id), body.mapping)}
 
 
 # Built in later milestones. The role guard exists from day one.

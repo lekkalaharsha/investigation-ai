@@ -7,6 +7,7 @@ This module only reads the file it is given. It has no database and no network.
 import hashlib
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -51,7 +52,12 @@ class Parsed:
         return asdict(self) | {"warnings": dict(self.warnings)}
 
 
-def parse_file(path: Path, record_type: str, mapping: dict[str, int] | None = None) -> Parsed:
+Layout = tuple[list[str], dict[str, int]]  # header keys, column choice
+
+
+def parse_file(
+    path: Path, record_type: str, mapping: dict[str, int] | None = None, *, saved: Sequence[Layout] = ()
+) -> Parsed:
     """`mapping` is the column choice the officer confirmed for a layout this app does not know."""
     result = Parsed()
     with open(path, "rb") as f:
@@ -60,13 +66,15 @@ def parse_file(path: Path, record_type: str, mapping: dict[str, int] | None = No
             digest.update(chunk)
         result.sha256 = digest.hexdigest()  # of what is about to be read, to compare with the first read
         try:
-            _parse(f, record_type, mapping, result)
+            _parse(f, record_type, mapping, saved, result)
         except read.ReadError as e:
             result.error = str(e)
     return result
 
 
-def _parse(f: IO[bytes], record_type: str, mapping: dict[str, int] | None, out: Parsed) -> None:
+def _parse(
+    f: IO[bytes], record_type: str, mapping: dict[str, int] | None, saved: Sequence[Layout], out: Parsed
+) -> None:
     f.seek(0)
     head = f.read(1024)
     if not head:
@@ -84,7 +92,7 @@ def _parse(f: IO[bytes], record_type: str, mapping: dict[str, int] | None, out: 
         rows = [" | ".join(r).strip(" |") for s in read.sheets(f) for r in s] if is_table else read.lines(f)
         _plain([(None, line) for line in rows], out)
     else:
-        _tables(read.sheets(f), record_type, mapping, out)
+        _tables(read.sheets(f), record_type, mapping, saved, out)
 
 
 def _plain(lines: list[tuple[int | None, str]], out: Parsed) -> None:
@@ -98,8 +106,16 @@ def _plain(lines: list[tuple[int | None, str]], out: Parsed) -> None:
 
 
 def _find_table(
-    sheets: list[read.Rows], record_type: str, mapping: dict[str, int] | None
+    sheets: list[read.Rows], record_type: str, mapping: dict[str, int] | None, saved: Sequence[Layout]
 ) -> tuple[read.Rows, int, dict[str, int]] | None:
+    for rows in sheets:  # a layout the officer confirmed comes before guessing
+        for index, row in enumerate(rows[:50]):
+            keys = [header_key(c) for c in row]
+            while keys and not keys[-1]:
+                keys.pop()
+            for header, columns in saved:
+                if keys == header:
+                    return rows, index, columns
     for rows in sheets:
         for index, row in enumerate(rows[:50]):
             if mapping is None:
@@ -111,8 +127,14 @@ def _find_table(
     return None
 
 
-def _tables(sheets: list[read.Rows], record_type: str, mapping: dict[str, int] | None, out: Parsed) -> None:
-    table = _find_table(sheets, record_type, mapping)
+def _tables(
+    sheets: list[read.Rows],
+    record_type: str,
+    mapping: dict[str, int] | None,
+    saved: Sequence[Layout],
+    out: Parsed,
+) -> None:
+    table = _find_table(sheets, record_type, mapping, saved)
     if table is None:
         if not any(c for rows in sheets for row in rows for c in row):
             raise read.ReadError("empty_file")
@@ -151,11 +173,12 @@ def _tables(sheets: list[read.Rows], record_type: str, mapping: dict[str, int] |
 
 def _context(above: read.Rows) -> dict[str, str]:
     """Numbers named in the lines above the header: whose statement or call list this is."""
-    text = " ".join(c for row in above for c in row)
+    # Spaces are collapsed and the length is capped, so no line can make these patterns slow.
+    text = " ".join(" ".join(c for row in above[:50] for c in row).split())[:4000]
     out = {}
-    if m := re.search(r"(?i)\b(?:a/c|acc(?:oun)?t)\.?\s*(?:no|number)?\.?\s*[:\-]?\s*(\d{6,20})", text):
+    if m := re.search(r"(?i)\b(?:a/c|acc(?:oun)?t)\.? ?(?:no|number)?\.? ?[:\-]? ?([0-9]{6,20})", text):
         out["account_no"] = m.group(1)
-    if m := re.search(r"(?i)\b(?:msisdn|mobile(?: no| number)?|target)\s*[:\-]?\s*(\+?\d{10,12})", text):
+    if m := re.search(r"(?i)\b(?:msisdn|mobile(?: no| number)?|target) ?[:\-]? ?(\+?[0-9]{10,12})", text):
         out["msisdn"] = phone(m.group(1))
     return out
 
@@ -267,11 +290,12 @@ def _transaction(v: Record, context: dict[str, str]) -> Record:
 
 
 _MODES = {"UPI": "upi", "NEFT": "neft", "IMPS": "imps", "RTGS": "rtgs", "ATM": "atm", "CASH": "cash"}
-_VPA = re.compile(r"[\w.\-]{2,}@[A-Za-z][\w.\-]+")
+_VPA = re.compile(r"(?<![\w.\-])[\w.\-]{2,256}@[A-Za-z][\w.\-]{1,64}")
 
 
 def counterparty(narration: str, mode: str = "", reference: str = "") -> Record:
     """Who the money went to or came from, as far as the narration says."""
+    narration = narration[:1000]
     parts = [p.strip() for p in re.split(r"[/|]", narration)]
     head = (parts[0].split() or [""])[0].upper()
     kind = _MODES.get(mode.strip().upper()) or _MODES.get(head.split("-")[0])
@@ -319,10 +343,14 @@ def _set_direction(records: list[Record], named: str | None) -> None:
     owner, seen = counts.most_common(1)[0]
     if named in counts:
         owner, seen = named, counts[named]
+    if named not in counts and sum(n == seen for n in counts.values()) > 1:
+        owner = ""  # nothing says whose list this is: the calling number stays first
     if seen < 0.9 * len(records):
         return  # several targets in one file: the calling number stays first
     for r in records:
-        if r["msisdn"] == owner:
+        if not owner:
+            r["direction"] = _way(r["call_type"])
+        elif r["msisdn"] == owner:
             # A "target number" layout always names the owner first: the call type says which way it went.
             r["direction"] = _way(r["call_type"]) or "out"
         elif r["other_party"] == owner:

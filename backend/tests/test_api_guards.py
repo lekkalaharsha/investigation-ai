@@ -33,6 +33,9 @@ IO_ONLY = [
     ("POST", f"{CASE}/status"),
     ("POST", f"{CASE}/folder"),
     ("POST", f"{CASE}/scan"),
+    ("GET", f"{CASE}/imports"),
+    ("GET", f"{CASE}/files/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f/rejected"),
+    ("POST", f"{CASE}/files/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f/mapping"),
 ]
 ADMIN_ONLY = [
     ("GET", "/api/admin/users"),

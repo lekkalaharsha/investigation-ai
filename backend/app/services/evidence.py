@@ -39,7 +39,7 @@ class Found:
     reason: str | None
 
 
-def _long(path: Path) -> str:
+def long_path(path: Path) -> str:
     """Windows refuses paths over 260 characters unless they are written this way."""
     return f"\\\\?\\{path}" if sys.platform == "win32" else str(path)
 
@@ -76,6 +76,15 @@ def folder_problem(path: str, app_folder: Path) -> str | None:
     return None
 
 
+def sha256_of(folder: Path, rel_path: str) -> str | None:
+    """None when the file is not there or cannot be read."""
+    try:
+        with open(long_path(folder.joinpath(*rel_path.split("/"))), "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+    except OSError:
+        return None
+
+
 def _is_link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in _LINK_TAGS
 
@@ -87,8 +96,8 @@ def overlaps(a: Path, b: Path) -> bool:
 def scan_folder(folder: Path, exclude: Iterable[Path] = ()) -> Iterator[Found]:
     """Every file below `folder`, in a fixed order. A file that cannot be read is reported, not skipped."""
     folder = folder.resolve()
-    skip = {os.path.normcase(_long(p.resolve())) for p in exclude}
-    entries = list(_walk(_long(folder), "", skip))
+    skip = {os.path.normcase(long_path(p.resolve())) for p in exclude}
+    entries = list(_walk(long_path(folder), "", skip))
     if len(entries) > MAX_FILES:
         raise AppError(422, "too_many_files")
     for path, rel_path, problem in sorted(entries, key=lambda e: e[1]):

@@ -3,6 +3,7 @@
 import io
 import json
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -231,3 +232,51 @@ def test_other_files_are_kept_line_by_line() -> None:
 def test_a_damaged_file_is_an_error_not_a_crash(tmp_path: Path) -> None:
     assert text_of(b"PK\x03\x04 nothing", tmp_path, "bank", "x.xlsx").error == "damaged_file"
     assert text_of(b"", tmp_path, "cdr").error == "empty_file"
+
+
+@pytest.mark.parametrize("value", ["²", "1²", "١٢", "9" * 40])
+def test_odd_digits_reject_one_row_and_not_the_file(value: str, tmp_path: Path) -> None:
+    data = f"A Party,B Party,Date,Duration\n6000100001,6000100002,01-09-2026,{value}\n".encode()
+    got = text_of(data, tmp_path, "cdr")
+    assert got.error is None
+    assert [x["reason"] for x in got.rejected] == ["bad_duration"]
+
+
+def test_long_runs_of_text_do_not_stall_the_reader(tmp_path: Path) -> None:
+    hostile = (
+        "a/c"
+        + " " * 20_000
+        + "x\n"
+        + "Date,Description,Debit,Balance\n"
+        + "01-09-2026,"
+        + "a." * 30_000
+        + ",1,1\n"
+    )
+    began = time.monotonic()
+    assert text_of(hostile.encode(), tmp_path, "bank").records
+    assert time.monotonic() - began < 2
+
+
+@pytest.mark.parametrize(
+    ("limit", "value"), [("MAX_ROWS", 3), ("MAX_CELLS", 12), ("MAX_COLUMNS", 3), ("MAX_SHEETS", 1)]
+)
+def test_a_file_far_larger_than_real_evidence_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limit: str, value: int
+) -> None:
+    book = openpyxl.Workbook()
+    book.create_sheet("two")
+    for sheet in book.worksheets:
+        sheet.append(["A Party", "B Party", "Date", "Duration"])
+        for _ in range(4):
+            sheet.append(["6000100001", "6000100002", "01-09-2026", "1"])
+    b = io.BytesIO()
+    book.save(b)
+    monkeypatch.setattr(f"app.parsers.read.{limit}", value)
+    assert text_of(b.getvalue(), tmp_path, "cdr", "x.xlsx").error == "too_many_rows"
+
+
+def test_a_long_text_file_stops_at_the_limit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("app.parsers.read.MAX_ROWS", 3)
+    for record_type in ("cdr", "other"):
+        data = b"A Party,B Party,Date\n" + b"6000100001,6000100002,01-09-2026\n" * 10
+        assert text_of(data, tmp_path, record_type).error == "too_many_rows"

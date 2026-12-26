@@ -1,9 +1,10 @@
 """Turns each file format into rows of text, one list per sheet or page. Nothing in a file is executed."""
 
+import csv
 import datetime as dt
 import io
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable
 from typing import IO, Any
 
 import openpyxl
@@ -11,9 +12,14 @@ import pypdfium2 as pdfium
 import xlrd
 
 from app.parsers.classify import PDF_LOCK, zip_problem
-from app.parsers.text import DELIMITERS, encoding_of, split_rows, table_delimiter
+from app.parsers.text import DELIMITERS, encoding_of, table_delimiter
 
+# Far above any real evidence file. They stop a crafted file before it is turned into rows.
 MAX_ROWS = 1_000_000
+MAX_CELLS = 15_000_000
+MAX_COLUMNS = 200
+MAX_SHEETS = 50
+MAX_PDF_PAGES = 3000
 Rows = list[list[str]]
 
 
@@ -34,13 +40,21 @@ def cell(value: object) -> str:
     return str(value).strip()
 
 
-def _bounded(rows: Iterator[list[str]]) -> Rows:
-    out = []
-    for row in rows:
-        out.append(row)
-        if len(out) > MAX_ROWS:
-            raise ReadError("too_many_rows")
-    return out
+class _Budget:
+    """One allowance for the whole file, however many sheets it has."""
+
+    def __init__(self) -> None:
+        self.rows = self.cells = 0
+
+    def take(self, rows: Iterable[list[str]]) -> Rows:
+        out = []
+        for row in rows:
+            self.rows += 1
+            self.cells += len(row)
+            if self.rows > MAX_ROWS or self.cells > MAX_CELLS or len(row) > MAX_COLUMNS:
+                raise ReadError("too_many_rows")
+            out.append(row)
+        return out
 
 
 def sheets(f: IO[bytes]) -> list[Rows]:
@@ -65,8 +79,17 @@ def _xlsx(f: IO[bytes]) -> list[Rows]:
             raise ReadError(problem)
         f.seek(0)
         book = openpyxl.load_workbook(f, read_only=True, data_only=True, keep_links=False)
+        if len(book.worksheets) > MAX_SHEETS:
+            raise ReadError("too_many_rows")
+        budget = _Budget()
         return [
-            _bounded([cell(v) for v in r] for r in s.iter_rows(values_only=True)) for s in book.worksheets
+            budget.take(
+                [cell(v) for v in r]
+                for r in s.iter_rows(
+                    max_col=min(s.max_column or MAX_COLUMNS + 1, MAX_COLUMNS + 1), values_only=True
+                )
+            )
+            for s in book.worksheets
         ]
     except ReadError:
         raise
@@ -83,7 +106,10 @@ def _xls(data: bytes) -> list[Rows]:
                 return cell(xlrd.xldate_as_datetime(c.value, book.datemode))
             return cell(c.value)
 
-        return [_bounded([value(c) for c in row] for row in s.get_rows()) for s in book.sheets()]
+        if book.nsheets > MAX_SHEETS:
+            raise ReadError("too_many_rows")
+        budget = _Budget()
+        return [budget.take([value(c) for c in row] for row in s.get_rows()) for s in book.sheets()]
     except ReadError:
         raise
     except Exception as e:  # xlrd fails in many ways on damaged files
@@ -96,7 +122,8 @@ def _delimited(data: bytes) -> Rows:
         raise ReadError("unknown_format")
     text = data.decode(encoding, errors="replace")
     delimiter = table_delimiter(text[: 256 * 1024]) or max(DELIMITERS, key=text[:4096].count)
-    return _bounded(iter(split_rows(text, delimiter)))
+    source = io.StringIO(text, newline=None)  # one line at a time, so the limit stops the work early
+    return _Budget().take([c.strip() for c in row] for row in csv.reader(source, delimiter=delimiter))
 
 
 def lines(f: IO[bytes]) -> list[str]:
@@ -106,7 +133,10 @@ def lines(f: IO[bytes]) -> list[str]:
     encoding = encoding_of(data[: 256 * 1024])
     if encoding is None:
         raise ReadError("unknown_format")
-    return data.decode(encoding, errors="replace").splitlines()
+    out = data.decode(encoding, errors="replace").splitlines()
+    if len(out) > MAX_ROWS:
+        raise ReadError("too_many_rows")
+    return out
 
 
 def pdf_pages(f: IO[bytes]) -> list[list[str]]:
@@ -119,6 +149,8 @@ def pdf_pages(f: IO[bytes]) -> list[list[str]]:
             raise ReadError("password_protected" if "password" in str(e).lower() else "damaged_file") from e
         try:
             pages = []
+            if len(pdf) > MAX_PDF_PAGES:
+                raise ReadError("too_many_rows")
             for number in range(len(pdf)):
                 page = pdf[number]
                 text_page = page.get_textpage()

@@ -16,6 +16,7 @@ from app.logging_setup import get_logger
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
 from app.services.cases import CaseService
+from app.services.imports import ImportService
 
 log = get_logger()
 
@@ -25,6 +26,7 @@ def create_app(
     auth: AuthService,
     audit: AuditLog,
     cases: CaseService,
+    imports: ImportService,
     port: int,
     launch_token: str,
     ui_dir: Path | None = None,
@@ -34,6 +36,7 @@ def create_app(
     app.state.auth = auth
     app.state.audit = audit
     app.state.cases = cases
+    app.state.imports = imports
 
     @app.exception_handler(AppError)
     async def known_error(request: Request, e: AppError) -> JSONResponse:

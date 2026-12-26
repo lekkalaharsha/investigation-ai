@@ -134,12 +134,15 @@ def when(date: str, time: str = "") -> datetime:
         raise BadValue("bad_date") from e
 
 
+_DIGITS = re.compile(r"[0-9]{1,18}")  # str.isdigit() also accepts characters int() cannot read
+
+
 def seconds(value: str) -> int | None:
     value = value.strip()
     if not value or value == "-":
         return None
     parts = value.split(":")
-    if len(parts) <= 3 and all(p.isdigit() for p in parts):
+    if len(parts) <= 3 and all(_DIGITS.fullmatch(p) for p in parts):
         total = 0
         for p in parts:
             total = total * 60 + int(p)
@@ -170,7 +173,7 @@ def whole(value: str, reason: str, limit: int = 2**62) -> int | None:
     text = value.strip()
     if not text or text == "-":
         return None
-    if not text.isdigit() or int(text) > limit:
+    if not _DIGITS.fullmatch(text) or int(text) > limit:
         raise BadValue(reason)
     return int(text)
 

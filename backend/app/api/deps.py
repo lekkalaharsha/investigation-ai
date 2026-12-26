@@ -9,6 +9,7 @@ from app.api.security import RequireRole
 from app.services.audit import AuditLog
 from app.services.auth import AuthService, Principal
 from app.services.cases import CaseService
+from app.services.imports import ImportService
 
 Officer = Annotated[Principal, Depends(RequireRole("io"))]
 Admin = Annotated[Principal, Depends(RequireRole("admin"))]
@@ -31,9 +32,15 @@ def _cases(request: Request) -> CaseService:
     return service
 
 
+def _imports(request: Request) -> ImportService:
+    service: ImportService = request.app.state.imports
+    return service
+
+
 Auth = Annotated[AuthService, Depends(_auth)]
 Audit = Annotated[AuditLog, Depends(_audit)]
 Cases = Annotated[CaseService, Depends(_cases)]
+Imports = Annotated[ImportService, Depends(_imports)]
 
 
 class Body(BaseModel):

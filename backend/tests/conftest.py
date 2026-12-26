@@ -3,7 +3,7 @@
 import hashlib
 import shutil
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,7 @@ from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
 from app.services.cases import CaseService
+from app.services.imports import ImportService, read_here
 
 block_outbound()
 
@@ -92,7 +93,10 @@ def db(migrated: Database, pg: EmbeddedPostgres) -> Database:
     """An empty database. Only a superuser with triggers switched off can empty the audit log."""
     with superuser(pg) as c:
         c.execute("SET session_replication_role = replica")
-        c.execute("TRUNCATE audit_log, sessions, users, cases, files, jobs")
+        c.execute(
+            "TRUNCATE audit_log, sessions, users, cases, files, jobs, layouts, import_runs, rejected_rows,"
+            " cdr_records, ipdr_sessions, caf_subscribers, bank_transactions, other_documents, entity_index"
+        )
         c.execute("ALTER SEQUENCE audit_log_seq RESTART")
     return migrated
 
@@ -112,11 +116,27 @@ def audit(db: Database, clock: Clock, tmp_path: Path) -> AuditLog:
 
 
 @pytest.fixture
+def make_importer(db: Database, audit: AuditLog, tmp_path: Path) -> Callable[..., ImportService]:
+    def make(read: Callable[[dict[str, Any]], dict[str, Any]] = read_here) -> ImportService:
+        return ImportService(db.app, audit, tmp_path / "app data", read=read)
+
+    return make
+
+
+@pytest.fixture
+def importer(make_importer: Callable[..., ImportService]) -> ImportService:
+    return make_importer()
+
+
+@pytest.fixture
 def client(db: Database, audit: AuditLog, clock: Clock, tmp_path: Path) -> TestClient:
     settings = load_settings()
     auth = AuthService(db.app, audit, settings.app, clock=clock)
     cases = CaseService(db.app, audit, tmp_path / "app data", clock=clock)
-    app = create_app(auth=auth, audit=audit, cases=cases, port=PORT, launch_token=LAUNCH_TOKEN)
+    imports = ImportService(db.app, audit, tmp_path / "app data", clock=clock)
+    app = create_app(
+        auth=auth, audit=audit, cases=cases, imports=imports, port=PORT, launch_token=LAUNCH_TOKEN
+    )
     return TestClient(
         app,
         base_url=f"http://127.0.0.1:{PORT}",

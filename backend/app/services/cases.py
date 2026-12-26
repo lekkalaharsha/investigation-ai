@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.errors import AppError
 from app.services.audit import AuditLog
 from app.services.auth import Principal
-from app.services.evidence import Found, folder_problem, overlaps, scan_folder
+from app.services.evidence import Found, folder_problem, overlaps, scan_folder, sha256_of
 
 DETAILS = ("crime_no", "incident_date", "station", "district", "description")
 _INDIA = ZoneInfo("Asia/Kolkata")
@@ -107,7 +107,9 @@ class CaseService:
             job = (
                 c.execute(
                     text(
-                        "SELECT id::text, status, jsonb_array_length(params -> 'file_ids') AS files FROM jobs"
+                        "SELECT id::text, status, jsonb_array_length(params -> 'file_ids') AS files,"
+                        " (SELECT count(*) FROM files f WHERE f.status IN ('parsed', 'failed') AND f.id::text IN"
+                        " (SELECT jsonb_array_elements_text(j.params -> 'file_ids'))) AS done FROM jobs j"
                         " WHERE case_id = CAST(:id AS uuid) AND kind = 'parse' ORDER BY created_at DESC LIMIT 1"
                     ),
                     {"id": case_id},
@@ -194,8 +196,8 @@ class CaseService:
                     {"id": case_id},
                 ).scalar_one()
             ):
-                raise AppError(409, "folder_fixed")
-            if not same:
+                self._move(c, who, case_id, case["evidence_folder"], folder)
+            elif not same:
                 c.execute(
                     text("UPDATE cases SET evidence_folder = :f WHERE id = CAST(:id AS uuid)"),
                     {"f": str(folder), "id": case_id},
@@ -203,6 +205,35 @@ class CaseService:
                 action = "folder_changed" if case["evidence_folder"] else "folder_assigned"
                 self._audit.append(action, user_id=who.user_id, case_id=case_id)
         return self.scan(who, case_id)
+
+    def _move(self, c: Connection, who: Principal, case_id: str, old: str, new: Path) -> None:
+        """After an import the folder is fixed, unless it is the same files at a new place, such as a
+        drive that got another letter. Every imported file must be there with the same hash."""
+        confirmed = c.execute(
+            text(
+                "SELECT rel_path, sha256 FROM files WHERE case_id = CAST(:id AS uuid) AND folder = :f"
+                " AND status IN ('queued', 'parsed', 'failed') AND integrity <> 'changed'"
+            ),
+            {"id": case_id, "f": old},
+        ).all()
+        if not confirmed or any(sha256_of(new, f.rel_path) != f.sha256 for f in confirmed):
+            raise AppError(409, "folder_fixed")
+        # Records made while the case pointed at the new place before are history now.
+        c.execute(
+            text("UPDATE files SET integrity = 'changed' WHERE case_id = CAST(:id AS uuid) AND folder = :f"),
+            {"id": case_id, "f": str(new)},
+        )
+        c.execute(
+            text("UPDATE files SET folder = :new WHERE case_id = CAST(:id AS uuid) AND folder = :old"),
+            {"id": case_id, "old": old, "new": str(new)},
+        )
+        c.execute(
+            text("UPDATE cases SET evidence_folder = :f WHERE id = CAST(:id AS uuid)"),
+            {"f": str(new), "id": case_id},
+        )
+        self._audit.append(
+            "folder_moved", user_id=who.user_id, case_id=case_id, payload={"files": len(confirmed)}
+        )
 
     def scan(self, who: Principal, case_id: str) -> dict[str, int]:
         """Lists and hashes every file, then waits: nothing is parsed (FR-3.2, 3.3)."""
@@ -367,7 +398,14 @@ class CaseService:
                 raise AppError(404, "file_not_found")
             if any(r.status not in ("ready", "failed") or r.integrity != "ok" for r in rows):
                 raise AppError(409, "file_not_ready")
-            if len({r.sha256 for r in rows}) != len(rows):
+            imported = c.execute(
+                text(
+                    "SELECT sha256 FROM files WHERE case_id = CAST(:id AS uuid) AND folder = :folder"
+                    " AND status IN ('queued', 'parsed') AND integrity <> 'changed'"
+                ),
+                {"id": case_id, "folder": case["evidence_folder"]},
+            ).scalars()
+            if len({r.sha256 for r in rows}) != len(rows) or {r.sha256 for r in rows} & set(imported):
                 raise AppError(409, "same_file_twice")
             c.execute(
                 text(
