@@ -9,7 +9,6 @@ import zipfile
 import zlib
 from dataclasses import dataclass
 from typing import IO, Any
-from xml.etree import ElementTree
 
 import openpyxl
 import pypdfium2 as pdfium
@@ -20,10 +19,8 @@ from app.parsers.text import DELIMITERS, decode, encoding_of, split_rows, table_
 
 SAMPLE = 256 * 1024
 MAX_UNPACKED = 1024**3
-MAX_PART_IN_MEMORY = 100 * 1024**2  # everything except the sheets is loaded whole
+MAX_PART = 200 * 1024**2
 MAX_RATIO = 200  # real spreadsheets shrink 5 to 30 times
-MAX_CONTENT_TYPES = 5 * 1024**2
-_SHEET_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
 MIN_TEXT_PER_PAGE = 20
 PDF_LOCK = threading.Lock()  # PDFium is not thread-safe
 
@@ -76,31 +73,43 @@ def _tables(kind: str, sheets: list[list[list[object]]]) -> Classified:
     return Classified(kind, "other", "ready")
 
 
-def _sheet_parts(z: zipfile.ZipFile) -> set[str]:
-    """Parts that are declared as sheets and nothing else. The reader takes those row by row.
+def zip_problem(f: IO[bytes], parts: list[zipfile.ZipInfo]) -> str | None:
+    """Why a workbook must not be opened, or None. Parsers call this before they open one, too.
 
-    The declared type counts, not the name: shared text can be stored under any name.
+    The limits apply to every part alike: the reader finds parts by its own rules, so a part's name or
+    declared type proves nothing about how it will be read.
     """
-    types: dict[str, set[str]] = {}
-    if "[Content_Types].xml" in z.namelist():
-        for e in ElementTree.fromstring(z.read("[Content_Types].xml")):  # noqa: S314 - size checked first
-            if e.tag.endswith("}Override"):
-                types.setdefault(e.get("PartName", "").lstrip("/"), set()).add(e.get("ContentType", ""))
-    return {n for n, t in types.items() if t == {_SHEET_TYPE} and n.startswith("xl/worksheets/")}
-
-
-def _is_bomb(z: zipfile.ZipFile) -> bool:
-    parts = z.infolist()
-    if any(p.filename == "[Content_Types].xml" and p.file_size > MAX_CONTENT_TYPES for p in parts):
-        return True
-    if sum(p.file_size for p in parts) > MAX_UNPACKED:
-        return True
-    sheets = _sheet_parts(z)
-    return any(
-        (p.file_size > MAX_PART_IN_MEMORY and p.filename not in sheets)
+    if sum(p.file_size for p in parts) > MAX_UNPACKED or any(
+        p.file_size > MAX_PART
         or (p.file_size > 1024**2 and p.file_size > MAX_RATIO * max(p.compress_size, 1))
         for p in parts
-    )
+    ):
+        return "too_large"
+    return None if all(_size_is_true(f, p) for p in parts) else "damaged_file"
+
+
+def _size_is_true(f: IO[bytes], part: zipfile.ZipInfo) -> bool:
+    """Unpacks a little at a time and compares with the declared size, which a crafted file can fake."""
+    if part.compress_type == zipfile.ZIP_STORED:
+        return part.compress_size == part.file_size
+    if part.compress_type != zipfile.ZIP_DEFLATED:
+        return False
+    f.seek(part.header_offset)
+    header = f.read(30)
+    f.seek(int.from_bytes(header[26:28], "little") + int.from_bytes(header[28:30], "little"), 1)
+    unpack = zlib.decompressobj(-zlib.MAX_WBITS)
+    left, total = part.compress_size, 0
+    while left and (chunk := f.read(min(65536, left))):
+        left -= len(chunk)
+        while True:
+            out = unpack.decompress(chunk, 65536)
+            total += len(out)
+            chunk = unpack.unconsumed_tail
+            if total > part.file_size:
+                return False
+            if not out and not chunk:
+                break
+    return total == part.file_size
 
 
 def _zip(f: IO[bytes]) -> Classified:
@@ -108,23 +117,15 @@ def _zip(f: IO[bytes]) -> Classified:
         f.seek(0)
         with zipfile.ZipFile(f) as z:
             names = set(z.namelist())
-            too_large = "xl/workbook.xml" in names and _is_bomb(z)
-    except (
-        zipfile.BadZipFile,
-        zlib.error,
-        ElementTree.ParseError,
-        OSError,
-        ValueError,
-        NotImplementedError,
-        RuntimeError,
-    ):
+            problem = zip_problem(f, z.infolist()) if "xl/workbook.xml" in names else None
+    except (zipfile.BadZipFile, zlib.error, OSError, ValueError, NotImplementedError):
         return _unreadable("unsupported", "damaged_file")
     if "word/document.xml" in names:
         return _unsupported("word_document")
     if "xl/workbook.xml" not in names:
         return _unsupported("archive")
-    if too_large:
-        return _unreadable("xlsx", "too_large")
+    if problem:
+        return _unreadable("xlsx", problem)
     try:
         f.seek(0)
         book = openpyxl.load_workbook(f, read_only=True, data_only=True, keep_links=False)
