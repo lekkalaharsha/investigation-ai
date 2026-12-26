@@ -1,0 +1,16 @@
+version: 1
+roles: [io, admin]
+server: { host: 127.0.0.1, port: 0 }          # 0 = random free port per launch; per-launch bearer token
+postgres: { host: 127.0.0.1, port: 0, version: 16 }   # bundled, started/stopped by the app
+llm:
+  host: 127.0.0.1
+  port: 0
+  release_dir: models/current            # model.gguf + prompts/ + config/analysis.yaml + MANIFEST.json (FR-15.9)
+  ctx: 8192
+  temperature: 0.0
+  timeout_s: 60
+  max_regenerations: 1                   # then deterministic renderer
+paths: { cases_output: "%LOCALAPPDATA%/InvestigationAI/outputs", db: "%LOCALAPPDATA%/InvestigationAI/pgdata" }
+languages: [ta, en, mixed]
+network: { allow_outbound: false }       # hard-coded off; doctor and tests assert it
+session_timeout_minutes: 30

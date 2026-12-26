@@ -1,0 +1,11 @@
+# Analysis thresholds. Mirrored by benchmarks/qa/generate_cases.py constants — change both or the gold drifts.
+# Every answer that uses a rule echoes the values below (FR-8.x).
+version: 1
+night_window: { start_hour: 2, end_hour: 4 }        # [02:00, 04:00) local (IST)
+spike: { sigma: 3.0 }                                 # day count >= mean + sigma * pstdev (days with records)
+rapid_credit_debit: { minutes: 60, ratio: 0.90 }      # debit within N min after a credit, >= ratio of it
+round_amount: { multiple: 10000, minimum: 10000, modes: [UPI, NEFT, IMPS] }
+call_bank_match: { window_minutes: 15, large_credit: 50000 }
+ipdr: { resolve_by: [ip, port, time] }                # never IP alone (CGNAT)
+display_tz: Asia/Kolkata
+top_n_default: 5

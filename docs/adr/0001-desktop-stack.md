@@ -1,0 +1,6 @@
+# ADR-0001: Desktop stack
+- **Status:** accepted (kit default)
+- **Decision:** pywebview (WebView2) window hosting a React/Vite/TypeScript UI; Python 3.11 FastAPI backend on 127.0.0.1 (random port, per-launch token); **bundled** PostgreSQL 16 and **bundled** llama.cpp `llama-server` + GGUF model, all started/stopped by the app as child processes on loopback; jobs in a Postgres table; PyInstaller installer, per-user (no admin rights).
+- **Why:** the problem statement requires a local desktop app, same-machine PostgreSQL, a local model, no external API, no separate server (FR-14.1/14.2, FR-15.8). Docker Desktop on police PCs is a licensing, admin-rights and WSL liability. Python keeps the pandas/pdfplumber/docxtpl ecosystem; the team already knows the problem-2 stack.
+- **Alternatives:** Tauri/Electron shell (heavier or adds Rust/Node runtime to ship; revisit if WebView2 is unavailable); SQLite (FR names PostgreSQL; weaker concurrency/privileges for the audit role); Ollama (fine for dev, but a bundled `llama-server` has fewer moving parts and lets us hash the exact GGUF for FR-15.9); Docker Compose (see above).
+- **Revisit if:** the organisers' machines lack WebView2 or block per-user installs (then Tauri + sidecar, or a portable-folder build), or a multi-user LAN server becomes a requirement.

@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make:*)", "Bash(pytest:*)", "Bash(python:*)", "Bash(py:*)", "Bash(pip:*)", "Bash(ruff:*)", "Bash(mypy:*)",
+      "Bash(alembic:*)", "Bash(npm:*)", "Bash(npx:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git add:*)",
+      "Bash(git commit:*)", "Bash(git tag:*)", "Bash(git log:*)", "Bash(grep:*)", "Bash(ls:*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)", "Bash(rm -rf data:*)", "Bash(curl:*)", "Bash(wget:*)",
+      "Read(./.env)", "Read(./data/real/**)"
+    ]
+  }
+}
