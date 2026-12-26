@@ -4,14 +4,14 @@ A milestone is done only when every task's acceptance criteria (AC) pass **and**
 Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 and are the acceptance tests.
 
 ## M0 — Foundation (Day 1–2)
-- [ ] **M0.1 Repo scaffold** per `02_ARCHITECTURE.md`; `pyproject`, ruff/mypy/pytest, Vite React TS app. *AC:* `make lint test` green on empty project.
-- [ ] **M0.2 Embedded Postgres manager**: start/stop bundled PG as child proc, `initdb` on first run, random loopback port, generated password, healthcheck, clean shutdown/crash recovery. *FR-14.1* *AC:* kill -9 the app, relaunch → DB opens; `netstat` shows only 127.0.0.1 listeners.
-- [ ] **M0.3 Desktop shell**: pywebview window → FastAPI on random loopback port + per-launch token + Host/Origin check. *FR-14.1, NFR-Sec* *AC:* request from another machine / wrong Host / no token is refused (test).
-- [ ] **M0.4 Config loader** (`config/*.yaml`, Pydantic-validated, fail fast). 
-- [ ] **M0.5 Auth + RBAC + lock**: bcrypt/argon2, lockout after 5 failures, **app idle lock** (default 30 min, configurable), roles `io`/`admin`, `require_role` on every route. *FR-1.1–1.4* *AC:* Admin gets 403 on chat/parse/generate **at the API** (test per route); idle lock requires password.
-- [ ] **M0.6 Audit chain**: append-only, hash-chained, DB role INSERT/SELECT only + trigger; records user, **computer name**, ts, source ref, model release id; `verify_chain()`; Admin view/export. *FR-13.1–13.3* *AC:* tampering detected; UPDATE/DELETE blocked even as app role; IO cannot export.
-- [ ] **M0.7 Offline proof**: test harness patches sockets to fail any non-loopback connect; installer firewall rule stub. *FR-14.2/14.3* *AC:* whole test-suite runs with outbound blocked.
-- [ ] **M0.8 No-data-in-logs**: allow-list logger. *NFR-Sec* *AC:* test greps logs after a full run for synthetic phone/account numbers → none.
+- [x] **M0.1 Repo scaffold** per `02_ARCHITECTURE.md`; `pyproject`, ruff/mypy/pytest, Vite React TS app. *AC:* `make lint test` green on empty project.
+- [x] **M0.2 Embedded Postgres manager**: start/stop bundled PG as child proc, `initdb` on first run, random loopback port, generated password, healthcheck, clean shutdown/crash recovery. *FR-14.1* *AC:* kill -9 the app, relaunch → DB opens; `netstat` shows only 127.0.0.1 listeners.
+- [x] **M0.3 Desktop shell**: pywebview window → FastAPI on random loopback port + per-launch token + Host/Origin check. *FR-14.1, NFR-Sec* *AC:* request from another machine / wrong Host / no token is refused (test).
+- [x] **M0.4 Config loader** (`config/*.yaml`, Pydantic-validated, fail fast). 
+- [x] **M0.5 Auth + RBAC + lock**: bcrypt/argon2, lockout after 5 failures, **app idle lock** (default 30 min, configurable), roles `io`/`admin`, `require_role` on every route. *FR-1.1–1.4* *AC:* Admin gets 403 on chat/parse/generate **at the API** (test per route); idle lock requires password.
+- [x] **M0.6 Audit chain**: append-only, hash-chained, DB role INSERT/SELECT only + trigger; records user, **computer name**, ts, source ref, model release id; `verify_chain()`; Admin view/export. *FR-13.1–13.3* *AC:* tampering detected; UPDATE/DELETE blocked even as app role; IO cannot export.
+- [x] **M0.7 Offline proof**: test harness patches sockets to fail any non-loopback connect; installer firewall rule stub. *FR-14.2/14.3* *AC:* whole test-suite runs with outbound blocked.
+- [x] **M0.8 No-data-in-logs**: allow-list logger. *NFR-Sec* *AC:* test greps logs after a full run for synthetic phone/account numbers → none.
 
 ## M1 — Cases, folder intake, evidence integrity (Day 3–4)
 - [ ] **M1.1 Case CRUD** (crime no., date, station, district, description), list with status/last activity, reopen. *FR-2.1, 2.3*
@@ -21,7 +21,7 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [ ] **M1.5 Confirm + subset + correct type**: parse only after confirmation; subset selection; IO can reclassify; one bad file never stops the batch. *FR-3.3, 3.4, 3.5, NFR-Rel*
 
 ## M2 — Parsers + import summary (Day 5–8)
-- [ ] **M2.1 Layout engine**: header-signature matching → column map; unknown layout → mapping UI proposal the IO confirms, saved as a layout profile. *FR-3.4, 5.1*
+- [ ] **M2.1 Layout engine**: header-signature matching → column map; unknown layout → mapping UI proposal the IO confirms, saved as a layout profile. *FR-3.4, 5.1* From M0: replace the shape check in `core/log_policy.py` with fixed value lists before case data is parsed.
 - [ ] **M2.2 CDR** CSV/XLSX/XLS with metadata lines above header, 2+ operator layouts (`cdr_alpha.csv`, `cdr_beta_C2.xlsx`: different header names/order/date formats). *FR-5.1* *AC:* row counts/field values match gold.
 - [ ] **M2.3 IPDR** incl. public IP/port/NAT fields. *FR-5.2*
 - [ ] **M2.4 CAF** CSV/XLSX/**text-layer PDF**. *FR-5.3*
@@ -64,7 +64,7 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [ ] **M6.5 Versioning + output folder**: hash + log each document; regeneration = new version; saved in the managed output folder listed with version/author/timestamp; excluded from rescans; model release in audit. *FR-4.4, 12.6, 15.9*
 
 ## M7 — Admin, anonymisation, privacy (Day 21–22)
-- [ ] **M7.1 Admin console**: users, audit view/export, model release install/verify, **no** chat/parse/generate. *FR-1.3, 13.3*
+- [ ] **M7.1 Admin console**: users, audit view/export, model release install/verify, **no** chat/parse/generate. *FR-1.3, 13.3* From M0: change own password (an admin sets the first one and could otherwise log in as that officer); an audited way to accept a lost or damaged audit head file.
 - [ ] **M7.2 Anonymised export**: Admin-only; the only export path; consistent tokenisation (HMAC per export) of phones, IMEI/IMSI, accounts, names, addresses, IDs, IPs, VPAs; **non-anonymised export is impossible by construction**. *FR-15.6* *AC:* property test over `data/synthetic`: no original identifier survives; structure/relationships preserved; export logged.
 - [ ] **M7.3 No auto-training**: no code path writes case data to training sets; documented + grep test. *FR-15.6*
 
@@ -78,7 +78,7 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [ ] **M9.2 Model documentation** (`docs/MODEL_CARD.md`): base model, version, licence, config, prompts/tools added, languages, intended use, limitations, **minimum hardware**. *FR-15.2, 15.10, 15.12*
 - [ ] **M9.3 Performance + soak**: 100k CDR parse, query latency, 8-hour idle/lock test, restart-resume.
 - [ ] **M9.4 Security pass**: loopback-only listeners, no outbound, no-data-in-logs, authz on every route, SQL parameterisation, path traversal in folder/outputs, zip/docx template injection (templates are untrusted files).
-- [ ] **M9.5 Installer** (PyInstaller + bundled PG + llama-server + model release): offline install, first-run wizard (create Admin), firewall outbound-block rule, uninstall keeps case DB unless asked.
+- [ ] **M9.5 Installer** (PyInstaller + bundled PG + llama-server + model release): offline install, first-run wizard (create Admin), firewall outbound-block rule, uninstall keeps case DB unless asked. From M0: the first-run wizard warns when BitLocker is off (*NFR-Sec*; until then only `doctor` checks) and checks for the WebView2 runtime.
 - [ ] **M9.6 Docs**: IO manual (Tamil + English), Admin guide, deployment guide, known limitations.
 - [ ] **M9.7 Final audit**: every FR → test/evidence in matrix; run `requirements-auditor`; fix gaps.
 

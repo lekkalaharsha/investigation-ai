@@ -63,3 +63,19 @@ def test_idle_lock_cannot_be_disabled(tmp_path: Path, minutes: int) -> None:
     cfg = _copy_config(tmp_path, "app.yaml", session_timeout_minutes=minutes)
     with pytest.raises(ConfigError, match="session_timeout_minutes"):
         load_settings(cfg)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("server: { host: 127.0.0.1, port: 0 }", "server: { host: 127.0.0.1, port: 8000 }"),
+        ("/pgdata", "/other"),
+    ],
+)
+def test_settings_that_would_have_no_effect_are_refused(tmp_path: Path, old: str, new: str) -> None:
+    for f in CONFIG_DIR.glob("*.yaml"):
+        text = f.read_text(encoding="utf-8")
+        (tmp_path / f.name).write_text(text.replace(old, new), encoding="utf-8")
+    assert new in (tmp_path / "app.yaml").read_text(encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_settings(tmp_path)

@@ -119,7 +119,14 @@ function Users({ accounts, reload }: { accounts: Account[]; reload: () => void }
 const PROBLEMS: Record<string, Bilingual> = {
   entry_changed_or_removed: ["ஒரு பதிவு மாற்றப்பட்டுள்ளது அல்லது நீக்கப்பட்டுள்ளது.", "An entry was changed or removed."],
   newest_entries_removed: ["சமீபத்திய பதிவுகள் நீக்கப்பட்டுள்ளன.", "The newest entries were removed."],
-  head_record_missing: ["சரிபார்ப்புக் கோப்பு காணவில்லை.", "The file that records the newest entry is missing."],
+  head_record_missing: [
+    "கடைசிப் பதிவைக் குறிக்கும் கோப்பு ஒருமுறை காணாமல் போனது. அப்போது பதிவுகள் நீக்கப்பட்டனவா என்று உறுதியாகச் சொல்ல முடியாது.",
+    "The file that records the newest entry went missing at some point, so entries removed at that time cannot be ruled out. The entries shown fit together.",
+  ],
+  head_record_damaged: [
+    "கடைசிப் பதிவைக் குறிக்கும் கோப்பு ஒருமுறை சேதமடைந்தது (எ.கா. மின்தடை). அப்போது பதிவுகள் நீக்கப்பட்டனவா என்று உறுதியாகச் சொல்ல முடியாது.",
+    "The file that records the newest entry was damaged at some point, for example by a power cut, so entries removed at that time cannot be ruled out. The entries shown fit together.",
+  ],
 };
 
 function Audit({ accounts }: { accounts: Account[] }) {

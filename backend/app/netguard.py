@@ -1,8 +1,9 @@
 """Blocks outbound connections made by this Python process (FR-14.2).
 
 It covers Python sockets, DNS lookups and asyncio. It cannot see native code (libpq, WebView2) or child
-processes; those are covered by loopback-only settings, by the browser arguments and SmartScreen switch in desktop.py,
-by the process checks in tests/test_desktop.py and tests/test_window.py, and by the optional firewall rule.
+processes. Those are covered by loopback-only settings, by the browser arguments and SmartScreen switch in
+desktop.py, by the checks of real processes in tests/test_desktop.py and tests/test_window.py, and by the
+optional firewall rule.
 """
 
 import ipaddress
@@ -61,9 +62,16 @@ def block_outbound() -> None:
         from asyncio import windows_events
 
         original = windows_events.IocpProactor.connect
+        original_sendto = windows_events.IocpProactor.sendto
 
         def connect(self: Any, conn: Any, address: Any) -> Any:
             _check(address)
             return original(self, conn, address)
 
+        def sendto(self: Any, conn: Any, buf: Any, flags: int = 0, addr: Any = None) -> Any:
+            if addr is not None:
+                _check(addr)
+            return original_sendto(self, conn, buf, flags, addr)
+
         windows_events.IocpProactor.connect = connect  # type: ignore[method-assign]
+        windows_events.IocpProactor.sendto = sendto  # type: ignore[method-assign]

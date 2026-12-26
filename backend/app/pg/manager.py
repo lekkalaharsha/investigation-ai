@@ -1,5 +1,6 @@
 """Runs the bundled PostgreSQL 16 as a child process on 127.0.0.1 (FR-14.1)."""
 
+import contextlib
 import os
 import secrets
 import shutil
@@ -38,6 +39,7 @@ _SETTINGS = {
     "max_connections": "40",
 }
 _HBA = f"# Managed by InvestigationAI\nhost all all {HOST}/32 scram-sha-256\n"
+RECOVERY_LIMIT_S = 15 * 60
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 log = get_logger()
 
@@ -69,13 +71,14 @@ class EmbeddedPostgres:
             self._initialise()
         self._stop_left_over()
         (self._data / "pg_hba.conf").write_text(_HBA, encoding="ascii")
-        self._launch()
         try:
+            self._launch()
             self._prepare_roles()
             if not self.is_healthy():
                 raise PostgresError("the database started but does not answer")
         except BaseException:
-            self.stop()
+            with contextlib.suppress(PostgresError, OSError):  # report the first problem, not this one
+                self.stop()
             raise
         log.info("postgres_started", port=self.port, duration_ms=round((time.monotonic() - began) * 1000))
 
@@ -86,8 +89,11 @@ class EmbeddedPostgres:
         raise PostgresError("the database did not stop")
 
     def is_healthy(self) -> bool:
+        return self._answers(APP)
+
+    def _answers(self, role: str) -> bool:
         try:
-            with psycopg.connect(**self.conninfo(APP)) as c:
+            with psycopg.connect(**self.conninfo(role)) as c:
                 return c.execute("SELECT 1").fetchone() == (1,)
         except psycopg.Error:
             return False
@@ -171,13 +177,29 @@ class EmbeddedPostgres:
         for attempt in range(1, 6):
             self.port = _free_port()
             options = " ".join([f"-p {self.port}", *(f"-c {k}={v}" for k, v in _SETTINGS.items())])
-            if self._pg_ctl("start", "-w", "-t", "60", "-l", str(self.log_file), "-o", options) == 0:
+            started = self._pg_ctl("start", "-w", "-t", "60", "-l", str(self.log_file), "-o", options) == 0
+            if not started:
+                time.sleep(1)
+                started = self._wait_for_recovery()
+            if started:
                 self.pid = self._recorded_pid()
                 return
             # The port was taken in between, or helpers of a killed server are still closing.
             log.warning("postgres_start_retry", attempt=attempt)
-            time.sleep(1)
         raise PostgresError("the database did not start; see logs/postgres.log")
+
+    def _wait_for_recovery(self) -> bool:
+        """pg_ctl stops waiting after a minute, but recovery after a power cut can take longer."""
+        deadline = time.monotonic() + RECOVERY_LIMIT_S
+        while self._running():
+            if self._answers(SUPER):
+                return True
+            if time.monotonic() > deadline:
+                raise PostgresError(
+                    "the database is still recovering; wait a few minutes and open the app again"
+                )
+            time.sleep(0.5)
+        return False
 
     def _stop_left_over(self) -> None:
         """After a crash of the app its PostgreSQL may still run, or leave a pid file behind."""
@@ -199,11 +221,19 @@ class EmbeddedPostgres:
             return 0
 
     def _running(self) -> bool:
-        """True only when the recorded process really is our PostgreSQL; Windows reuses process ids."""
+        """Is the recorded process a PostgreSQL on our data folder? Windows reuses process ids.
+
+        The program folder is not compared, because an update can change it.
+        """
         try:
-            return Path(psutil.Process(self._recorded_pid()).exe()).parent.samefile(self._bin)
-        except (psutil.Error, OSError):
+            process = psutil.Process(self._recorded_pid())
+            if process.name().lower() not in ("postgres.exe", "postgres"):
+                return False
+            return any(_same_folder(argument, self._data) for argument in process.cmdline())
+        except psutil.NoSuchProcess:
             return False
+        except psutil.Error as e:
+            raise PostgresError("cannot tell whether the database is running; restart the computer") from e
 
     def _pg_ctl(self, *args: str) -> int:
         return self._run("pg_ctl", *args, "-D", str(self._data))
@@ -221,6 +251,13 @@ class EmbeddedPostgres:
             timeout=180,
             check=False,
         ).returncode
+
+
+def _same_folder(argument: str, folder: Path) -> bool:
+    try:
+        return Path(argument.strip('"')).samefile(folder)
+    except (OSError, ValueError):
+        return False
 
 
 def _plain_path(folder: Path) -> Path:

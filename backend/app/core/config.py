@@ -1,11 +1,11 @@
 """Typed shape of config/*.yaml. Unknown keys and unsafe values are errors, so a typo cannot pass silently."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Loopback = Literal["127.0.0.1"]
-Port = Annotated[int, Field(ge=0, le=65535)]
+RandomPort = Literal[0]  # a fixed port would let another program wait for the app on it
 
 
 class Strict(BaseModel):
@@ -14,7 +14,7 @@ class Strict(BaseModel):
 
 class ServerConfig(Strict):
     host: Loopback
-    port: Port
+    port: RandomPort
 
 
 class PostgresConfig(ServerConfig):
@@ -30,8 +30,9 @@ class LlmConfig(ServerConfig):
 
 
 class PathsConfig(Strict):
-    cases_output: str
-    db: str
+    # Not adjustable yet: any other value would be ignored, so it is refused.
+    cases_output: Literal["%LOCALAPPDATA%/InvestigationAI/outputs"]
+    db: Literal["%LOCALAPPDATA%/InvestigationAI/pgdata"]
 
 
 class NetworkConfig(Strict):

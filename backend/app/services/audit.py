@@ -1,6 +1,7 @@
 """Writes and checks the audit log (FR-13)."""
 
 import json
+import os
 import re
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -110,7 +111,7 @@ class AuditLog:
     def verify(self) -> VerifyResult:
         """Recompute every hash, and check that the newest entry we remember writing is still there."""
         rows = 0
-        head = self._read_head()
+        head, problem = self._read_head()
         head_found = head is None
 
         def counted() -> Iterator[AuditRecord]:
@@ -124,28 +125,35 @@ class AuditLog:
             return VerifyResult(False, rows, "entry_changed_or_removed")
         if not head_found:
             return VerifyResult(False, rows, "newest_entries_removed")
-        if head is None and rows:
-            return VerifyResult(False, rows, "head_record_missing")
+        if problem and rows:
+            return VerifyResult(False, rows, problem)
         return VerifyResult(True, rows)
 
     # The chain cannot show that its last entries were cut off, so the newest hash is also kept in a file.
+    # If that file is ever lost or damaged, the new one says so from then on, as a cut cannot be ruled out.
 
-    def _read_head(self) -> str | None:
+    def _read_head(self) -> tuple[str | None, str | None]:
+        """(newest hash, problem)"""
         try:
-            head: str = json.loads(self._head_file.read_text(encoding="ascii"))["hash"]
-            return head
+            head = json.loads(self._head_file.read_text(encoding="ascii"))
+            return str(head["hash"]), head["problem"]
         except FileNotFoundError:
-            return None
+            return None, "head_record_missing"
         except (OSError, ValueError, KeyError, TypeError):
-            return "unreadable"
+            return None, "head_record_damaged"
 
     def _remember_head(self, record: AuditRecord, previous: str | None) -> None:
-        known = self._read_head()
+        known, problem = self._read_head()
         if known is not None and known != previous and not self._exists(known):
             return  # entries were cut off earlier: keep the evidence instead of moving on
+        if previous is None and problem == "head_record_missing":
+            problem = None  # the very first entry
         try:
             tmp = self._head_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"seq": record.seq, "hash": record.hash}), encoding="ascii")
+            with tmp.open("w", encoding="ascii") as f:
+                json.dump({"seq": record.seq, "hash": record.hash, "problem": problem}, f)
+                f.flush()
+                os.fsync(f.fileno())  # otherwise a power cut can leave an empty file behind
             tmp.replace(self._head_file)
         except OSError:
             log.exception("audit_head_not_saved")

@@ -30,7 +30,7 @@ Report numbers per language and per kind; never tune on the evaluation seed (M9.
 ## Traceability matrix (every FR needs ≥ 1 test; fill as you build)
 | FR | Implemented in | Test(s) | Status |
 |---|---|---|---|
-| 1.1–1.4 | api/auth, core/rbac | test_auth.py, test_rbac_routes.py (Admin → 403 on chat/parse/generate), test_idle_lock.py | ☐ |
+| 1.1–1.4 | services/auth, core/auth_policy, api/security | test_auth_api.py, test_auth_policy.py, test_api_guards.py (Admin → 403 on chat/parse/generate; locked session opens nothing), test_ui.py (lock screen) | ☑ M0; re-check 1.3 when the routes are real (M2, M3.5, M6) |
 | 2.1–2.3 | services/cases | test_cases.py | ☐ |
 | 2.2 | services/cases | test_no_auto_assign.py | ☐ |
 | 2.4 | tools/cross_case | eval `cross_case.*`, `b_link_c1.*` | ☐ |
@@ -46,11 +46,11 @@ Report numbers per language and per kind; never tune on the evaluation seed (M9.
 | 10.1–10.2 | tools/legal | eval `legal_req.*` + `unprompted_legal` over all | ☐ |
 | 11.1–11.3 | services/chat | test_chat_persistence.py, eval `b_memory_leak.*` | ☐ |
 | 12.1–12.6 | docs/ | test_templates.py, test_placeholders_refused.py, test_output_folder_excluded.py, no-send test | ☐ |
-| 13.1–13.3 | audit/ | test_audit_chain.py, test_audit_append_only.py, test_admin_export.py | ☐ |
-| 14.1–14.3 | shell, pg manager | test_loopback_listeners.py, test_offline.py | ☐ |
+| 13.1–13.3 | services/audit, core/audit_chain, migrations/0001 | test_audit_chain_core.py, test_audit_log.py, test_api_guards.py (view, export, IO refused) | ☑ M0 for login/users/export; each later milestone adds its own events |
+| 14.1–14.3 | desktop, runtime, pg/manager, netguard | test_desktop.py, test_window.py, test_pg_*.py, test_netguard.py | ☑ M0; model M3.1, installer M9.5 |
 | 15.1–15.2, 15.10, 15.12 | release/, MODEL_CARD | test_release_manifest.py, ADR-0002 | ☐ |
 | 15.3–15.5 | llm/, core/guard | eval full gold, guardrail tests | ☐ |
 | 15.6–15.8 | services/anonymise | test_anonymise_property.py, test_no_training_path.py | ☐ |
 | 15.9 | release/, audit | test_model_version_in_audit.py | ☐ |
 | 15.11 | benchmarks/ | evaluation report (M9.1) | ☐ |
-| NFR | jobs/, parsers | test_perf_100k.py, test_resume_after_restart.py, test_no_data_in_logs.py | ☐ |
+| NFR | jobs/, parsers, core/log_policy, scripts/doctor | Sec: test_log_policy.py, test_desktop.py (logs after a full run), test_api_guards.py (other machine, Host, token) ☑ M0 · Use: test_ui.py (Tamil + English on the setup page) · Perf: test_perf_100k.py, test_resume_after_restart.py | ☐ |

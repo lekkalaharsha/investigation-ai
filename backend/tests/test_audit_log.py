@@ -92,3 +92,26 @@ def test_case_values_are_refused(audit: AuditLog) -> None:
     with pytest.raises(ValueError, match="source_ref"):
         audit.append("login_ok", source_ref="C:/evidence/6000123456.csv")
     assert audit.page() == []
+
+
+def test_deleting_the_head_file_does_not_hide_a_cut(audit: AuditLog, pg: EmbeddedPostgres) -> None:
+    fill(audit)
+    with superuser(pg) as c:
+        c.execute("SET session_replication_role = replica")
+        c.execute("DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log)")
+    audit._head_file.unlink()
+    fill(audit, 2)  # starting the app and logging in write entries before anyone can check
+    assert audit.verify().problem == "head_record_missing"
+
+
+def test_a_damaged_head_file_is_not_called_a_removal(audit: AuditLog, pg: EmbeddedPostgres) -> None:
+    fill(audit)
+    audit._head_file.write_bytes(bytes(80))  # what a power cut can leave behind
+    assert audit.verify().problem == "head_record_damaged"
+    fill(audit, 2)
+    assert audit.verify().problem == "head_record_damaged"
+    # and a later cut is still found
+    with superuser(pg) as c:
+        c.execute("SET session_replication_role = replica")
+        c.execute("DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log)")
+    assert audit.verify().problem == "newest_entries_removed"

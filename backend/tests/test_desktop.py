@@ -38,6 +38,17 @@ LAN_PROBE = (
 )
 
 
+class FakeRuntime:
+    stopped = False
+    origin = "http://127.0.0.1:1"
+    launch_token = "t"
+
+    def __init__(self, root: Path) -> None: ...
+    def start(self) -> None: ...
+    def stop(self) -> None:
+        FakeRuntime.stopped = True
+
+
 @pytest.fixture(scope="module")
 def data(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return prepared_cluster(tmp_path_factory.mktemp("desktop"))
@@ -171,6 +182,18 @@ def test_the_running_app_blocks_outbound_and_each_launch_differs(tmp_path: Path)
     assert [r[0] for r in runs] == ["OutboundBlockedError"] * 2
     assert runs[0][1] != runs[1][1]
     assert runs[0][2] != runs[1][2]
+
+
+def test_no_window_without_webview2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """pywebview would silently use Internet Explorer, where none of the offline settings apply."""
+    monkeypatch.setattr("webview.platforms.winforms.renderer", "mshtml")
+    monkeypatch.setattr("webview.create_window", lambda *a, **k: pytest.fail("opened a window"))
+    monkeypatch.setattr(desktop, "Runtime", FakeRuntime)
+    told: list[str] = []
+    monkeypatch.setattr(desktop, "_tell", lambda message, quiet: told.append(message))
+    assert desktop.main(["--data-dir", str(tmp_path)]) == 1
+    assert "WebView2" in told[0]
+    assert FakeRuntime.stopped
 
 
 def test_a_bad_config_stops_the_app_before_anything_starts(

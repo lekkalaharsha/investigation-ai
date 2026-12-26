@@ -115,3 +115,57 @@ def test_lost_secrets_never_wipe_an_existing_database(root: Path, tmp_path: Path
         assert not (root / "secrets.bin").exists()
     finally:
         shutil.move(tmp_path / "secrets.bin", root / "secrets.bin")
+
+
+def test_a_slow_start_is_waited_for_and_not_started_twice(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a power cut, recovery can take longer than pg_ctl waits."""
+    p = EmbeddedPostgres(root, pg_bin_dir())
+    real, starts = p._pg_ctl, []
+
+    def impatient(*args: str) -> int:
+        if args[0] != "start":
+            return real(*args)
+        starts.append(args)
+        # the same call, but pg_ctl gives up at once while PostgreSQL goes on starting
+        return real(*["0" if a == "60" else a for a in args])
+
+    monkeypatch.setattr(p, "_pg_ctl", impatient)
+    p.start()
+    try:
+        assert p.is_healthy()
+        assert len(starts) == 1
+        assert psutil.Process(p.pid).name() == "postgres.exe"
+    finally:
+        p.stop()
+
+
+def test_a_failed_start_leaves_nothing_running(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = EmbeddedPostgres(root, pg_bin_dir())
+    pids = []
+
+    def broken() -> None:
+        pids.append(p.pid)
+        raise psycopg.OperationalError("broken")
+
+    monkeypatch.setattr(p, "_prepare_roles", broken)
+    with pytest.raises(psycopg.OperationalError):
+        p.start()
+    assert pids
+    assert not psutil.pid_exists(pids[0])
+
+
+def test_left_over_server_is_found_after_the_app_moved(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An update can put the programs in another folder; the running server is still ours."""
+    a = EmbeddedPostgres(root, pg_bin_dir())
+    a.start()
+    b = EmbeddedPostgres(root, pg_bin_dir())
+    monkeypatch.setattr(b, "_bin", tmp_path)
+    try:
+        assert b._running()
+    finally:
+        a.stop()
+    assert not b._running()

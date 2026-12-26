@@ -1,7 +1,9 @@
 """M0.3, M0.5, M0.6 - who may call what (FR-1.3, 13.3, NFR-Sec)."""
 
 import csv
+import hashlib
 import io
+import json
 from typing import Any
 
 import pytest
@@ -11,8 +13,10 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.api.security import PUBLIC_ROUTES, RequireRole
+from app.core.audit_chain import GENESIS
 from app.services.audit import AuditLog
 
+UID = "3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"
 Headers = dict[str, str]
 CASE = "/api/cases/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"
 IO_ONLY = [("POST", f"{CASE}/chat"), ("POST", f"{CASE}/parse"), ("POST", f"{CASE}/documents")]
@@ -69,6 +73,36 @@ def test_officer_cannot_use_admin_routes(
 ) -> None:
     r = client.request(method, path, headers=officer)
     assert (r.status_code, r.json()) == (403, {"error": "role_not_allowed"})
+
+
+def test_a_locked_session_opens_nothing(client: TestClient, admin: Headers, officer: Headers) -> None:
+    allowed = {"/auth/session", "/auth/unlock", "/auth/logout"}
+    checked = 0
+    for who, role in ((admin, "admin"), (officer, "io")):
+        assert client.post("/api/auth/lock", headers=who).status_code == 204
+        for route in all_routes(client):
+            path = route.path.removeprefix("/api")
+            if role not in (roles_of(route) or set()) or path in allowed:
+                continue
+            url = "/api" + path.replace("{user_id}", UID).replace("{case_id}", UID)
+            r = client.request(sorted(route.methods)[0], url, headers=who, json={})
+            assert (r.status_code, r.json()) == (423, {"error": "session_locked"}), path
+            checked += 1
+    assert checked > 8
+
+
+def test_the_export_can_be_checked_without_the_app(client: TestClient, admin: Headers) -> None:
+    client.post("/api/auth/login", json={"username": "nobody", "password": "wrong wrong"})
+    rows = list(csv.DictReader(io.StringIO(client.get("/api/admin/audit/export", headers=admin).text)))
+    previous = GENESIS
+    for x in rows:
+        assert x["prev_hash"] == previous
+        body: dict[str, Any] = {k: v or None for k, v in x.items() if k != "hash"}
+        body |= {"seq": int(x["seq"]), "payload": json.loads(x["payload"])}
+        packed = json.dumps(body, sort_keys=True, separators=(",", ":"))
+        assert hashlib.sha256(packed.encode("ascii")).hexdigest() == x["hash"]
+        previous = x["hash"]
+    assert any(x["payload"] != "{}" for x in rows)
 
 
 def test_every_route_has_a_role_guard_or_is_listed_as_public(client: TestClient) -> None:

@@ -2,8 +2,10 @@
 
 import csv
 import io
+import json
 from collections.abc import Iterator
 from dataclasses import asdict
+from datetime import UTC
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -144,7 +146,11 @@ def audit_export(who: Admin, audit: Audit) -> Response:
         buffer = io.StringIO()
         writer: csv.DictWriter[str] | None = None
         for r in entries:
-            row = asdict(r)
+            # Written exactly as it was hashed, so the chain can be checked without this app.
+            row = asdict(r) | {
+                "ts": r.ts.astimezone(UTC).isoformat(timespec="microseconds"),
+                "payload": json.dumps(dict(r.payload), sort_keys=True),
+            }
             if writer is None:
                 writer = csv.DictWriter(buffer, row.keys())
                 writer.writeheader()

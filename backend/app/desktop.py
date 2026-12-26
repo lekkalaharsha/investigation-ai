@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.config import RESOURCE_ROOT, ConfigError, default_data_root
+from app.config import RESOURCE_ROOT, default_data_root
 from app.logging_setup import get_logger
 from app.pg.lock import AlreadyRunningError
 from app.runtime import Runtime
@@ -34,6 +34,10 @@ _BROWSER_ARGS = " ".join(
 )
 
 
+class WindowError(RuntimeError):
+    """The window cannot be opened safely."""
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="InvestigationAI")
     parser.add_argument("--data-dir", type=Path, help="default: %%LOCALAPPDATA%%\\InvestigationAI")
@@ -54,16 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_ALREADY_RUNNING
     except Exception as e:
-        # Our own messages are safe to show; anything else is reduced to its type.
-        reason = (
-            str(e)
-            if type(e).__module__.startswith("app.") or isinstance(e, ConfigError)
-            else type(e).__name__
-        )
-        _tell(
-            f"InvestigationAI could not start.\nInvestigationAI தொடங்க முடியவில்லை.\n\n{reason}",
-            quiet=bool(args.headless),
-        )
+        _tell_failure(e, quiet=bool(args.headless))
         return EXIT_FAILED
     try:
         if args.headless:
@@ -72,9 +67,20 @@ def main(argv: list[str] | None = None) -> int:
             _show_window(runtime, dev=args.dev, storage=(args.data_dir or default_data_root()) / "webview")
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        log.exception("window_failed")
+        _tell_failure(e, quiet=bool(args.headless))
+        return EXIT_FAILED
     finally:
         runtime.stop()
     return 0
+
+
+def _tell_failure(e: Exception, *, quiet: bool) -> None:
+    # Our own messages are safe to show; anything else is reduced to its type.
+    ours = type(e).__module__.startswith("app.") or isinstance(e, WindowError)
+    reason = str(e) if ours else type(e).__name__
+    _tell(f"InvestigationAI could not start.\nInvestigationAI தொடங்க முடியவில்லை.\n\n{reason}", quiet=quiet)
 
 
 def _wait_headless(runtime: Runtime, ready_file: Path) -> None:
@@ -106,6 +112,11 @@ def _switch_off_smartscreen() -> None:
 def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _BROWSER_ARGS
     import webview
+    from webview.platforms import winforms
+
+    if winforms.renderer != "edgechromium":
+        # pywebview would silently use Internet Explorer, where none of the offline settings apply.
+        raise WindowError("Microsoft Edge WebView2 Runtime is missing on this computer. Install it first.")
 
     vite = None
     if dev:

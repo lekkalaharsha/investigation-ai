@@ -46,8 +46,8 @@ class Runtime:
             began = time.monotonic()
             configure_logging(self._data_root / "logs")
             pg = EmbeddedPostgres(self._data_root, pg_bin_dir())
+            self._pg = pg  # before start(), so that stop() can clean up a start that fails
             pg.start()
-            self._pg = pg
             self._db = Database(pg)
             self._db.migrate()
             computer = platform.node() or "unknown"

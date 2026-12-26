@@ -2,6 +2,7 @@
 
 import asyncio
 import socket
+import sys
 import urllib.error
 import urllib.request
 
@@ -53,6 +54,17 @@ def test_urllib_is_blocked() -> None:
 def test_asyncio_connect_is_blocked() -> None:
     async def go() -> None:
         await asyncio.wait_for(asyncio.open_connection(OUTSIDE, 443), 3)
+
+    with pytest.raises(OutboundBlockedError):
+        asyncio.run(go())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows event loop")
+def test_asyncio_udp_is_blocked() -> None:
+    async def go() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            await asyncio.get_running_loop().sock_sendto(s, b"x", (OUTSIDE, 53))
 
     with pytest.raises(OutboundBlockedError):
         asyncio.run(go())

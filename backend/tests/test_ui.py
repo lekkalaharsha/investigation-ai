@@ -128,3 +128,34 @@ def test_reload_keeps_the_app_usable(page: Page) -> None:
     expect(page.get_by_role("heading", name="Log in")).to_be_visible()
     log_in(page, OFFICER)
     expect(page.get_by_role("heading", name="Cases")).to_be_visible()
+
+
+def test_lock_button_hides_the_page_even_if_the_backend_fails(page: Page) -> None:
+    page.route("**/api/auth/lock", lambda r: r.fulfill(status=500, json={"error": "internal_error"}))
+    button(page, "Lock screen")
+    expect(page.get_by_role("heading", name="Screen locked")).to_be_visible()
+    expect(page.get_by_role("heading", name="Cases")).to_be_hidden()
+    page.unroute("**/api/auth/lock")
+
+
+def test_page_locks_when_the_backend_stops_answering(page: Page) -> None:
+    page.clock.install()
+    page.reload()
+    log_in(page, OFFICER)
+    page.route("**/api/auth/session", lambda r: r.abort())
+    for _ in range(4):
+        page.clock.run_for(10_000)
+        page.wait_for_timeout(100)
+    expect(page.get_by_role("heading", name="Screen locked")).to_be_visible()
+    page.unroute("**/api/auth/session")
+
+
+def test_page_locks_itself_after_the_idle_time(page: Page) -> None:
+    """Even if the backend were wrong about the time."""
+    page.reload()
+    log_in(page, OFFICER)
+    page.wait_for_timeout(300)
+    page.clock.run_for(29 * 60_000)
+    expect(page.get_by_role("heading", name="Cases")).to_be_visible()
+    page.clock.run_for(90_000)
+    expect(page.get_by_role("heading", name="Screen locked")).to_be_visible()
