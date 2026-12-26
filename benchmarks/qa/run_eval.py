@@ -27,6 +27,7 @@ from app.config import load_settings, pg_bin_dir  # noqa: E402
 from app.db import Database  # noqa: E402
 from app.llm.client import LlamaClient, Model, ModelError  # noqa: E402
 from app.llm.pipeline import Answer, answer  # noqa: E402
+from app.llm.plan import shown
 from app.llm.server import LlamaServer  # noqa: E402
 from app.pg.external import ExternalPostgres  # noqa: E402
 from app.pg.manager import EmbeddedPostgres  # noqa: E402
@@ -99,7 +100,7 @@ def ask_all(db: Database, officer: Principal, ids: dict[str, str], questions: li
             except ModelError as e:
                 got = Answer(f"model error: {e}", False, q["lang"])
         if q.get("conv") and got.tool:
-            previous[q["conv"]] = {"tool": got.tool, "args": got.args}
+            previous[q["conv"]] = {"tool": got.tool, "args": got.args, "shown": shown(got.text)}
         out.append(as_prediction(q["qid"], got, letters) | {"seconds": round(time.monotonic() - began, 2)})
         print(f"{len(out):3}/{len(questions)} {q['qid']:28} {got.tool or '-':20} {out[-1]['seconds']:6.2f}s", flush=True)
     return out

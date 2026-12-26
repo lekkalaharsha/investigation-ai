@@ -38,7 +38,11 @@ Format per entry:
   email text), anonymised export, password change, model manifest check, Colab evaluation notebook, manuals, packaged app folder.
 - Evaluation with hand-written plans (no model): all gates pass, value accuracy 1.000 on 104 synthetic questions. This tests
   tools, guard and templates. It says nothing about whether a model understands the questions.
-- Independent review: 18 findings, fixed with tests. Automated security review: export could repeat cell text, fixed.
+- Independent review: 18 findings, fixed (tests for all but the number-profile own-records line). Automated security
+  review: export could repeat cell text, fixed. A final check found and fixed lost line breaks in Word files, "from" or
+  "first" turning one day into a range, a port written as ip:port being dropped, and follow-ups about a number from the
+  previous answer being discarded.
+- Model mode checked with a stand-in server (benchmarks/qa/stub_model.py): HTTP client, identifier rules, guard, fallback.
 - Not done: model selection and any model measurement (M3.0, M9.1); run of the Colab notebook; installer and its checks
   (M9.5); OCR (M8.1); native-speaker Tamil review (M8.3); Legal Cell review (M5.3); soak test (M9.3); full security pass
   and requirement-by-requirement audit (M9.4, M9.7); database recovery procedure and audit head recovery.

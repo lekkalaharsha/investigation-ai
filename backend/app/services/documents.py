@@ -16,6 +16,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import docx
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.oxml.parser import parse_xml
 from docx.text.paragraph import Paragraph
@@ -104,10 +105,12 @@ def _paragraphs(document: Any) -> list[Any]:
     return [Paragraph(p, document._body) for root in roots for p in root.iter(qn("w:p"))]
 
 
-def _texts(paragraph: Any) -> list[Any]:
-    """The text nodes of this paragraph itself, including those inside links."""
+def _nodes(paragraph: Any) -> list[Any]:
+    """Text, line breaks and tabs of this paragraph, in reading order."""
     own = []
-    for node in paragraph._p.iter(qn("w:t")):
+    for node in paragraph._p.iter(qn("w:t"), qn("w:br"), qn("w:cr"), qn("w:tab")):
+        if node.getparent().tag != qn("w:r"):  # tab stop settings are also called w:tab
+            continue
         parent = node.getparent()
         while parent.tag != qn("w:p"):
             parent = parent.getparent()
@@ -117,7 +120,23 @@ def _texts(paragraph: Any) -> list[Any]:
 
 
 def _line(paragraph: Any) -> str:
-    return "".join(n.text or "" for n in _texts(paragraph))
+    marks = {qn("w:br"): "\n", qn("w:cr"): "\n", qn("w:tab"): "\t"}
+    return "".join(n.text or "" if n.tag == qn("w:t") else marks[n.tag] for n in _nodes(paragraph))
+
+
+def _write(first: Any, text_value: str) -> None:
+    """Word shows a newline inside a text node as a space, so breaks and tabs become their own elements."""
+    pieces = re.split(r"([\n\t])", text_value)
+    first.text = pieces[0]
+    first.set(qn("xml:space"), "preserve")
+    last = first
+    for piece in pieces[1:]:
+        node = OxmlElement({"\n": "w:br", "\t": "w:tab"}.get(piece, "w:t"))
+        if piece not in ("\n", "\t"):
+            node.text = piece
+            node.set(qn("xml:space"), "preserve")
+        last.addnext(node)
+        last = node
 
 
 def _load(content: bytes | None, kind: str) -> Any:
@@ -157,11 +176,16 @@ def _fill(document: Any, values: dict[str, str]) -> None:
             continue
         filled = _FIELD.sub(lambda m: values[m[1]], whole)
         # A placeholder may be split over several runs, so the paragraph is rewritten in its first run.
-        first, *rest = _texts(p)
-        first.text = filled
-        first.set(qn("xml:space"), "preserve")
-        for node in rest:
-            node.text = ""
+        nodes = _nodes(p)
+        first = next(n for n in nodes if n.tag == qn("w:t"))
+        for node in nodes:
+            if node is first:
+                continue
+            if node.tag == qn("w:t"):
+                node.text = ""
+            else:
+                node.getparent().remove(node)
+        _write(first, filled)
 
 
 def _text_of(document: Any) -> str:

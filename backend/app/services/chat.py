@@ -13,7 +13,7 @@ from app.core.errors import AppError
 from app.llm.client import Model, ModelError
 from app.llm.intent import document_request
 from app.llm.pipeline import Answer, answer
-from app.llm.plan import language_of
+from app.llm.plan import language_of, shown
 from app.services.audit import AuditLog
 from app.services.auth import Principal
 from app.services.cases import CaseService, as_officer
@@ -152,14 +152,16 @@ class ChatService:
 
     def _previous(self, c: Connection, case_id: str) -> dict[str, Any] | None:
         """The last analysis of this case only: nothing carries over from another case (FR-11.3)."""
-        meta = c.execute(
+        found = c.execute(
             text(
-                "SELECT meta FROM chat_messages WHERE case_id = CAST(:c AS uuid) AND role = 'assistant'"
+                "SELECT meta, body FROM chat_messages WHERE case_id = CAST(:c AS uuid) AND role = 'assistant'"
                 " AND meta->>'tool' IS NOT NULL ORDER BY id DESC LIMIT 1"
             ),
             {"c": case_id},
-        ).scalar()
-        return {"tool": meta["tool"], "args": meta["args"]} if meta else None
+        ).first()
+        if found is None:
+            return None
+        return {"tool": found.meta["tool"], "args": found.meta["args"], "shown": shown(found.body)}
 
     def _store(self, c: Connection, case_id: str, role: str, body: str, meta: dict[str, Any]) -> None:
         c.execute(

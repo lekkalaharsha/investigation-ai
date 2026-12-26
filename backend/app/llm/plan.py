@@ -14,11 +14,22 @@ _PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)")
 _IMEI = re.compile(r"(?<!\d)\d{15}(?!\d)")
 _ACCOUNT = re.compile(r"(?<!\d)\d{11,14}(?!\d)")
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
-_PORT = re.compile(r"(?:\bport|போர்ட்)\D{0,3}(\d{2,5})(?!\d)", re.I)
+_PORT = re.compile(r"(?:\bport|போர்ட்)\D{0,3}(\d{2,5})(?!\d)|(?:\d{1,3}\.){3}\d{1,3}:(\d{2,5})(?!\d)", re.I)
 _DATE = re.compile(r"(?<!\d)(\d{4}-\d\d-\d\d)(?!\d)")
 _DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
-_AFTER = re.compile(r"\b(?:after|since|from|onwards)\b|பிறகு|முதல்|\b(?:apparam|apram|piragu)\b", re.I)
-_BEFORE = re.compile(r"\b(?:before|until|till|upto|up to)\b|முன்|வரை|\b(?:munnadi|varaikkum)\b", re.I)
+# A direction counts only next to the date: "calls from <number> on <date>" is about that one day.
+_A_DATE = r"(?:\d{4}-\d\d-\d\d|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})"
+_TA_SUFFIX = r"(?:\s*-?\s*க்கு(?:ப்)?|\s*-?\s*ku)?\s*"
+_AFTER = re.compile(
+    rf"\b(?:after|since|from)\s+(?:the\s+)?{_A_DATE}|{_A_DATE}\s+onwards?\b"
+    rf"|{_A_DATE}{_TA_SUFFIX}(?:பிறகு|முதல்|apparam\b|apram\b|piragu\b)",
+    re.I,
+)
+_BEFORE = re.compile(
+    rf"\b(?:before|until|till|upto|up to)\s+(?:the\s+)?{_A_DATE}"
+    rf"|{_A_DATE}{_TA_SUFFIX}(?:முன்|வரை|munnadi\b|varaikkum\b)",
+    re.I,
+)
 _CLOCK = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 
 PLAN_SCHEMA = {
@@ -46,7 +57,7 @@ def _system() -> str:
         ' Use only the listed tools and argument names. Use tool "none" when no tool can answer it, such as'
         " an email address, an opinion, or something said in another case."
         " Dates are YYYY-MM-DD. For a month, give date_from and date_to. When the question refers to an"
-        " earlier one ('that number', 'those', 'last month'), take the values from the previous plan.\n"
+        " earlier one ('that number', 'those', 'last month'), take the values from the previous plan; 'shown' lists the identifiers in the previous answer, in order.\n"
         "Tools:\n" + "\n".join(tools)
     )
 
@@ -58,7 +69,7 @@ def from_question(question: str, files: list[str]) -> dict[str, Any]:
     if found := _IP.search(question):
         out["ip"] = found[0]
     if found := _PORT.search(question):
-        out["port"] = int(found[1])
+        out["port"] = int(found[1] or found[2])
     if found := _IMEI.search(question):
         out["imei"] = found[0]
     rest = _IMEI.sub(" ", question)
@@ -84,6 +95,14 @@ def from_question(question: str, files: list[str]) -> dict[str, Any]:
     return out
 
 
+def shown(answer_text: str) -> list[str]:
+    """The identifiers an answer displayed, so that "that number" can be resolved. Digits and addresses only:
+    no other text from evidence is passed back to the model."""
+    found = from_question(answer_text, [])
+    values = [*found.get("numbers", []), *(found[k] for k in ("ip", "imei", "account") if k in found)]
+    return list(dict.fromkeys(values))[:10]
+
+
 def apply_identifiers(
     tool: str,
     args: dict[str, Any],
@@ -96,12 +115,13 @@ def apply_identifiers(
     out = {k: v for k, v in args.items() if k in fields and v not in (None, "")}
     before = (previous or {}).get("args", {})
     said = join_phone(question).lower()
-    earlier = {str(before[k]) for k in ("number", "with_number") if k in before}
+    listed = set((previous or {}).get("shown", []))
+    earlier = {str(before[k]) for k in ("number", "with_number") if k in before} | listed
     for name in ("ip", "port", "imei", "account", "number", "with_number"):
         if name not in out:
             continue
         value = str(out[name])
-        known = earlier if name in ("number", "with_number") else {str(before.get(name))}
+        known = earlier if name in ("number", "with_number") else {str(before.get(name))} | listed
         typed = name in ("number", "with_number") and value in found.get("numbers", [])
         if not (typed or value in known or (name != "port" and value.lower() in said)):
             del out[name]
