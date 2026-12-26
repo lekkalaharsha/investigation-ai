@@ -41,5 +41,5 @@ ui:              ## build the React UI that the desktop window loads
 	cd frontend && npm ci && npm run build
 dev:             ## (M0) backend + vite + pywebview
 	cd backend && $(PY) -m app.desktop --dev
-package:         ## (M9) PyInstaller + bundled PG + llama-server + model release -> installer
-	powershell -ExecutionPolicy Bypass -File scripts/package.ps1
+package: ui      ## the Windows app folder in dist/InvestigationAI (needs vendor/pgsql)
+	$(PY) -m PyInstaller --noconfirm --clean deploy/InvestigationAI.spec

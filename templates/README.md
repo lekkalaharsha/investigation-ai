@@ -1,5 +1,5 @@
 # Document templates (FR-12)
-Templates are `.docx` (docxtpl/Jinja) for letters/reports and `.txt` for email drafts. Add the real department templates here (M6.1).
+Templates are `.docx` or `.txt` files with `{{ name }}` placeholders, replaced as plain text (nothing in a template is executed). Add the real department templates here (M6.1).
 
 Placeholder convention: `{{ field_name }}` — values come from the case record, the tool results, or are asked from the IO.
 **If any placeholder has no value, the app asks for it and refuses to generate** (FR-12.3). Output must never contain `{{`, `[ ]`, `XXXX` or `<...>`.

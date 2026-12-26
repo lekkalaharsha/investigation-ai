@@ -31,10 +31,17 @@ def read_here(request: dict[str, Any]) -> dict[str, Any]:
     ).as_dict()
 
 
+def reader_command() -> list[str]:
+    """How to start the memory-limited reader: the packaged app has a second program for it."""
+    if getattr(sys, "frozen", False):
+        return [str(Path(sys.executable).with_name("InvestigationAI-reader.exe"))]
+    return [sys.executable, "-m", "app.parsers.child"]
+
+
 def read_in_child(request: dict[str, Any]) -> dict[str, Any]:
-    child = subprocess.Popen(
-        [sys.executable, "-m", "app.parsers.child"],
-        cwd=Path(__file__).resolve().parents[2],
+    child = subprocess.Popen(  # noqa: S603 - our own program with fixed arguments; the request goes on stdin
+        reader_command(),
+        cwd=None if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

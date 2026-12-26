@@ -11,7 +11,9 @@ from sqlalchemy import Connection, Engine, text
 from app.core.config import AnalysisConfig
 from app.core.errors import AppError
 from app.llm.client import Model, ModelError
+from app.llm.intent import document_request
 from app.llm.pipeline import Answer, answer
+from app.llm.plan import language_of
 from app.services.audit import AuditLog
 from app.services.auth import Principal
 from app.services.cases import CaseService, as_officer
@@ -67,6 +69,8 @@ class ChatService:
         if len(question) > MAX_QUESTION:
             raise AppError(422, "question_too_long")
         model, release = self.model()
+        if plan is None and (wanted := document_request(question)):
+            return self._offer_document(who, case_id, question, language, wanted)
         if plan is None and model is None:
             raise AppError(409, "model_unavailable")
         with as_officer(self._engine, who.user_id) as c:
@@ -104,6 +108,26 @@ class ChatService:
                 model_release_id=release,
             )
         return {"role": "assistant", "body": got.text, "meta": meta}
+
+    def _offer_document(
+        self, who: Principal, case_id: str, question: str, language: str | None, wanted: dict[str, str]
+    ) -> dict[str, Any]:
+        """FR-12.1: point the officer to the form. Nothing is written until they confirm it there."""
+        tamil = (language or language_of(question)) == "ta"
+        said = (
+            "கீழே உள்ள ஆவணப் படிவத்தைச் சரிபார்த்து 'ஆவணத்தை உருவாக்கு' என்பதை அழுத்தவும்."
+            if tamil
+            else "Check the form under Documents below and press Create document."
+        )
+        meta: dict[str, Any] = {"document": wanted, "refused": False, "sources": [], "source_total": 0}
+        with as_officer(self._engine, who.user_id) as c:
+            self._cases._get(c, case_id)
+            self._store(c, case_id, "officer", question, {})
+            self._store(c, case_id, "assistant", said, meta)
+            self._audit.append(
+                "chat_answered", user_id=who.user_id, case_id=case_id, payload={"tool": "make_document"}
+            )
+        return {"role": "assistant", "body": said, "meta": meta}
 
     def _meta(self, c: Connection, got: Answer, release: str | None) -> dict[str, Any]:
         numbers: dict[str, str] = dict(c.execute(text("SELECT id::text, crime_no FROM cases")).tuples().all())

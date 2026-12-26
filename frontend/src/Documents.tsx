@@ -37,6 +37,19 @@ export function Documents({ caseId, closed }: { caseId: string; closed: boolean 
     get<Template[]>("/templates").then(setTemplates, () => {});
   }, [caseId]);
   useEffect(load, [load]);
+  useEffect(() => {
+    // Asked for in the chat: fill in what was said and let the officer confirm.
+    const asked = (e: Event) => {
+      const { kind, addressee } = (e as CustomEvent<{ kind: Kind; addressee: string }>).detail;
+      setKind(kind);
+      setTemplate("");
+      setMissing([]);
+      setFields((f) => (addressee ? { ...f, addressee } : f));
+      document.getElementById("documents")?.scrollIntoView({ block: "start" });
+    };
+    window.addEventListener("make-document", asked);
+    return () => window.removeEventListener("make-document", asked);
+  }, []);
 
   const generate = (e: FormEvent) => {
     e.preventDefault();
@@ -62,7 +75,7 @@ export function Documents({ caseId, closed }: { caseId: string; closed: boolean 
   };
 
   return (
-    <section>
+    <section id="documents">
       <h2>
         <T t={["ஆவணங்கள்", "Documents"]} />
       </h2>

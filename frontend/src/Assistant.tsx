@@ -6,7 +6,7 @@ type Source = { case: string; file: string; row: number; page: number | null };
 type Message = {
   role: "officer" | "assistant";
   body: string;
-  meta: { params?: Record<string, unknown>; tool?: string; refused?: boolean; written_by?: string; sources?: Source[]; source_total?: number };
+  meta: { document?: { kind: string; addressee: string }; params?: Record<string, unknown>; tool?: string; refused?: boolean; written_by?: string; sources?: Source[]; source_total?: number };
 };
 type Info = { model: "absent" | "loading" | "ready" | "failed"; tools: { name: string; fields: string[] }[] };
 
@@ -40,9 +40,10 @@ export function Assistant({ caseId }: { caseId: string }) {
   const send = (body: object) => {
     setBusy(true);
     setError("");
-    post(`/cases/${caseId}/chat`, body)
+    post<Message>(`/cases/${caseId}/chat`, body)
       .then(
-        async () => {
+        async (reply) => {
+          if (reply.meta.document) window.dispatchEvent(new CustomEvent("make-document", { detail: reply.meta.document }));
           setQuestion("");
           await load();
           end.current?.scrollIntoView({ block: "nearest" });
@@ -93,7 +94,7 @@ export function Assistant({ caseId }: { caseId: string }) {
                 </ul>
               </details>
             )}
-            {m.role === "assistant" && !m.meta.refused && (
+            {m.role === "assistant" && !m.meta.refused && !m.meta.document && (
               <p className="why">
                 <T
                   t={
@@ -114,7 +115,7 @@ export function Assistant({ caseId }: { caseId: string }) {
         </p>
       )}
       <ErrorNote code={error} />
-      {info?.model === "ready" && (
+      {info && (
         <form className="ask" onSubmit={ask}>
           <label className="field">
             <T t={["உங்கள் கேள்வி", "Your question"]} />

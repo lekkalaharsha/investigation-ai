@@ -1,6 +1,7 @@
 """The installed model, if any: found, fingerprinted and started in the background (FR-14.2, 15.9)."""
 
 import hashlib
+import json
 import sys
 import threading
 from pathlib import Path
@@ -12,11 +13,22 @@ from app.logging_setup import get_logger
 log = get_logger()
 
 
-def release_of(model_file: Path) -> str:
-    """Identifies exactly which weights answered: file name and the start of its SHA-256."""
-    with model_file.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-    return f"{model_file.stem}:{digest[:16]}"
+def verified_model(folder: Path) -> tuple[Path, str] | None:
+    """The model to start and its release id, only if every model file matches manifest.json (FR-15.9).
+    An unlisted or changed file means nothing is started."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        listed = {str(e["file"]): str(e["sha256"]) for e in manifest["files"]}
+        present = sorted(folder.glob("*.gguf"))
+        if not present or {p.name for p in present} != set(listed):
+            return None
+        for path in present:
+            with path.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != listed[path.name]:
+                    return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return present[0], f"{present[0].stem}:{listed[present[0].name][:16]}"
 
 
 class ModelHost:
@@ -44,7 +56,12 @@ class ModelHost:
 
     def _load(self, model_file: Path) -> None:
         try:
-            release = release_of(model_file)
+            checked = verified_model(self._models)
+            if checked is None:
+                self.state = "failed"
+                log.error("model_not_verified")
+                return
+            model_file, release = checked
             self._server = LlamaServer(self._binary, model_file, gpu_layers=self._gpu_layers)
             self.model = self._server.wait_until_ready()
             self.release, self.state = release, "ready"

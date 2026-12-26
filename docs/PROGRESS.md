@@ -33,6 +33,16 @@ Format per entry:
   - Fixed in M2: after a drive letter changes, the case can be pointed at the same files (matched by hash).
   - Two officers may pick the same folder without being told.
 
+## 2026-12-26 — M3 to M9
+- Built: 24 analysis tools, Tamil/English templates, citation guard, local-model client and host, chat, documents (DOCX, PDF,
+  email text), anonymised export, password change, model manifest check, Colab evaluation notebook, manuals, packaged app folder.
+- Evaluation with hand-written plans (no model): all gates pass, value accuracy 1.000 on 104 synthetic questions. This tests
+  tools, guard and templates. It says nothing about whether a model understands the questions.
+- Independent review: 18 findings, fixed with tests. Automated security review: export could repeat cell text, fixed.
+- Not done: model selection and any model measurement (M3.0, M9.1); run of the Colab notebook; installer and its checks
+  (M9.5); OCR (M8.1); native-speaker Tamil review (M8.3); Legal Cell review (M5.3); soak test (M9.3); full security pass
+  and requirement-by-requirement audit (M9.4, M9.7); database recovery procedure and audit head recovery.
+
 ## 2026-12-26 — M0 Foundation
 - Changed: embedded PostgreSQL 16.16 manager, config loader, allow-list logger, outbound block, accounts/roles/lockout/idle lock, hash-chained audit log, desktop window, setup/login/lock/admin screens in Tamil + English, `doctor` checks for BitLocker and WebView2.
 - Order: M0.1, .4, .8, .7, .2, .6, .5, .3 (later ones needed the earlier ones).
