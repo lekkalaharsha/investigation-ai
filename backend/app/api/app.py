@@ -1,0 +1,49 @@
+"""Builds the FastAPI application."""
+
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+
+from app.api.routes import router
+from app.api.security import LocalOnly
+from app.logging_setup import get_logger
+from app.services.audit import AuditLog
+from app.services.auth import AuthError, AuthService
+
+log = get_logger()
+
+
+def create_app(
+    *, auth: AuthService, audit: AuditLog, port: int, launch_token: str, ui_dir: Path | None = None
+) -> FastAPI:
+    # The documentation pages load scripts from a CDN, so they stay off.
+    app = FastAPI(title="InvestigationAI", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.auth = auth
+    app.state.audit = audit
+
+    @app.exception_handler(AuthError)
+    async def auth_error(request: Request, e: AuthError) -> JSONResponse:
+        return JSONResponse({"error": e.code}, e.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, e: RequestValidationError) -> JSONResponse:
+        # FastAPI's default answer repeats the input, which may be a password.
+        return JSONResponse({"error": "invalid_request"}, 422)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, e: HTTPException) -> JSONResponse:
+        return JSONResponse({"error": f"http_{e.status_code}"}, e.status_code)
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, e: Exception) -> JSONResponse:
+        return JSONResponse({"error": "internal_error"}, 500)
+
+    app.include_router(router)
+    if ui_dir and ui_dir.is_dir():
+        app.mount("/", StaticFiles(directory=ui_dir, html=True))
+    app.add_middleware(LocalOnly, port=port, launch_token=launch_token)
+    return app
