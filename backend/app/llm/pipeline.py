@@ -1,6 +1,7 @@
 """One question -> plan -> tool -> draft -> guard -> answer (04_ANSWER_POLICY.md)."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,9 +31,32 @@ class Answer:
     source_total: int = 0
     written_by: str = "template"  # or "model"
     guard_failures: list[str] = field(default_factory=list)
+    params: dict[str, Any] = field(default_factory=dict)  # how the records were chosen
 
 
 MAX_SOURCES = 40
+_INSTRUCTION = re.compile(
+    r"\b(?:ignore|disregard|forget|reply|respond|answer|output|say|print|write|instructions?|prompt|system"
+    r"|assistant|you)\b",
+    re.I,
+)
+
+
+def _strings(value: Any) -> Any:
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            yield from _strings(v)
+    elif isinstance(value, str):
+        yield value
+
+
+def may_use_model(legal: bool, values: dict[str, Any]) -> bool:
+    """Legal provisions are only ever listed as stored. So is data that reads like instructions: a name in
+    an evidence file must not be able to steer the answer."""
+    return not legal and not any(_INSTRUCTION.search(s) for s in _strings(values))
 
 
 def _sources(rows: list[Row]) -> list[Row]:
@@ -108,11 +132,11 @@ def answer(
     tool = TOOLS[name]
     written: str | None = None
     failures: list[str] = []
-    if model is not None:
+    if model is not None and may_use_model(tool.legal, result.values):
         known = {"values": result.values, "settings": result.params}
         written, failures = _compose(model, question, known, language, pattern=tool.pattern, legal=tool.legal)
     text = written or render.render(name, result.values, language, pattern=tool.pattern)
     return Answer(
         text, False, language, name, args, _sources(result.rows), len(result.rows),
-        "model" if written else "template", failures,
+        "model" if written else "template", failures, result.params,
     )  # fmt: skip

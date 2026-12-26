@@ -157,6 +157,10 @@ def _profile(v: Values, ta: bool) -> str:
         lines.append(
             f"{'முதல்' if ta else 'First'}: {when(v['first'])}; {'கடைசி' if ta else 'last'}: {when(v['last'])}"
         )
+    if v.get("own_records"):
+        lines.append(
+            f"{'இந்த எண்ணின் சொந்தப் பதிவுகள்' if ta else 'Records in its own call list'}: {v['own_records']}"
+        )
     lines.append(f"{'இணைய அமர்வுகள்' if ta else 'Internet sessions'}: {v['internet_sessions']}")
     return "\n".join(lines)
 
@@ -172,7 +176,16 @@ def _rapid(v: Values, ta: bool) -> str:
         f"{when(p['at'])}: {money(p['credit'])} -> {money(p['debit'])}, {p['minutes']} {unit}"
         for p in v["pairs"]
     ]
-    return head + "\n" + _listed(items, "ta" if ta else "en")
+    out = head + "\n" + _listed(items, "ta" if ta else "en")
+    if v.get("day_level"):
+        out += "\n" + _day_note(ta)
+    return out
+
+
+def _day_note(ta: bool) -> str:
+    if ta:
+        return "சில பதிவுகளில் நேரம் இல்லை: அவை ஒரே நாள் என்ற அளவில் மட்டும் ஒப்பிடப்பட்டன."
+    return "Some entries have no time of day: these were compared by date only."
 
 
 def _round(v: Values, ta: bool) -> str:
@@ -182,8 +195,10 @@ def _round(v: Values, ta: bool) -> str:
 def _total(v: Values, ta: bool) -> str:
     if ta:
         kind = "வரவு" if v["kind"] == "credit" else "செலவு"
-        return f"மொத்த {kind}த் தொகை {money(v['total'])} ({v['count']} பரிவர்த்தனைகள்)."
-    return f"Total {v['kind']}ed: {money(v['total'])} across {v['count']} transactions."
+        out = f"மொத்த {kind}த் தொகை {money(v['total'])} ({v['count']} பரிவர்த்தனைகள்)."
+        return out + (f" கணக்குகள்: {v['accounts']}." if v.get("accounts") else "")
+    out = f"Total {v['kind']}ed: {money(v['total'])} across {v['count']} transactions."
+    return out + (f" This adds up {v['accounts']} accounts." if v.get("accounts") else "")
 
 
 def _largest(v: Values, ta: bool) -> str:

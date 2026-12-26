@@ -16,8 +16,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import docx
+from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
+from docx.text.paragraph import Paragraph
 from fpdf import FPDF
 from fpdf.enums import WrapMode
+from lxml import etree
 from sqlalchemy import Connection, Engine, text
 
 from app.core.config import AnalysisConfig
@@ -35,6 +39,7 @@ MAX_TEMPLATE = 2 * 1024 * 1024
 _FIELD = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,40})\s*\}\}")
 _UNFILLED = re.compile(r"\{\{|\}\}|\{%|\[\[|\]\]|<[A-Za-z_ ]{2,30}>|_{3,}|\bTBD\b|\bXXXX+\b|\bTODO\b")
 _REPORT_ONLY = {"source_files", "disclaimer"}
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 BUILT_IN = {
     "report": [
@@ -68,26 +73,51 @@ BUILT_IN = {
 }
 
 
+def _reaches_outside(rels: bytes) -> bool:
+    """A linked template or picture would be fetched when the document is opened. A hyperlink only on a click."""
+    return any(
+        r.get("TargetMode") == "External" and not str(r.get("Type")).endswith("/hyperlink")
+        for r in parse_xml(rels)  # python-docx's parser does not resolve entities
+    )
+
+
 def _zip_is_safe(data: bytes) -> bool:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            return (
-                sum(i.file_size for i in z.infolist()) < 20 * 1024 * 1024
-                and "word/document.xml" in z.namelist()
-            )
-    except zipfile.BadZipFile:
+            if (
+                sum(i.file_size for i in z.infolist()) >= 20 * 1024 * 1024
+                or "word/document.xml" not in z.namelist()
+            ):
+                return False
+            return not any(_reaches_outside(z.read(n)) for n in z.namelist() if n.endswith(".rels"))
+    except (zipfile.BadZipFile, etree.XMLSyntaxError):
         return False
 
 
 def _paragraphs(document: Any) -> list[Any]:
-    found = list(document.paragraphs)
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                found += cell.paragraphs
+    """Every paragraph, wherever Word put it: tables, content controls, text boxes, headers and footers."""
+    roots = [document.element.body]
     for section in document.sections:
-        found += [*section.header.paragraphs, *section.footer.paragraphs]
-    return found
+        for part in (section.header, section.footer, section.first_page_header, section.first_page_footer):
+            if not part.is_linked_to_previous:
+                roots.append(part._element)
+    return [Paragraph(p, document._body) for root in roots for p in root.iter(qn("w:p"))]
+
+
+def _texts(paragraph: Any) -> list[Any]:
+    """The text nodes of this paragraph itself, including those inside links."""
+    own = []
+    for node in paragraph._p.iter(qn("w:t")):
+        parent = node.getparent()
+        while parent.tag != qn("w:p"):
+            parent = parent.getparent()
+        if parent is paragraph._p:
+            own.append(node)
+    return own
+
+
+def _line(paragraph: Any) -> str:
+    return "".join(n.text or "" for n in _texts(paragraph))
 
 
 def _load(content: bytes | None, kind: str) -> Any:
@@ -116,24 +146,26 @@ def _load(content: bytes | None, kind: str) -> Any:
 def fields_of(document: Any) -> list[str]:
     seen: list[str] = []
     for p in _paragraphs(document):
-        seen += [f for f in _FIELD.findall(p.text) if f not in seen]
+        seen += [f for f in _FIELD.findall(_line(p)) if f not in seen]
     return seen
 
 
 def _fill(document: Any, values: dict[str, str]) -> None:
     for p in _paragraphs(document):
-        whole = p.text
+        whole = _line(p)
         if not _FIELD.search(whole):
             continue
         filled = _FIELD.sub(lambda m: values[m[1]], whole)
         # A placeholder may be split over several runs, so the paragraph is rewritten in its first run.
-        p.runs[0].text = filled
-        for run in p.runs[1:]:
-            run.text = ""
+        first, *rest = _texts(p)
+        first.text = filled
+        first.set(qn("xml:space"), "preserve")
+        for node in rest:
+            node.text = ""
 
 
 def _text_of(document: Any) -> str:
-    return "\n".join(p.text for p in _paragraphs(document))
+    return "\n".join(_line(p) for p in _paragraphs(document))
 
 
 def pdf_font() -> Path | None:
@@ -272,10 +304,12 @@ class DocumentService:
                     raise AppError(404, "template_not_found")
                 content, name = bytes(row.content), row.name
             document = _load(content, kind)
+            template_text = _FIELD.sub(" ", _text_of(document))
             values = self._values(c, who, case, kind)
         for key, value in given.items():
-            if key not in values and value.strip():
-                values[key] = value.strip()[:4000]
+            value = _CONTROL.sub("", value).strip()[:4000]
+            if key not in values and value:
+                values[key] = value
         missing = [f for f in fields_of(document) if not values.get(f)]
         if missing:
             return {"missing": missing}
@@ -283,7 +317,8 @@ class DocumentService:
         if kind == "report":
             self._add_required_parts(document, values)
         body = _text_of(document)
-        if _UNFILLED.search(body):
+        # The template and what the officer typed are checked, not evidence: a file may be called cdr___1.csv.
+        if any(_UNFILLED.search(t) for t in (template_text, *(_CONTROL.sub("", v) for v in given.values()))):
             raise AppError(422, "unfilled_placeholder")
         if kind != "report" and ("processed extract" in body.lower() or re.search(r"\b[0-9a-f]{64}\b", body)):
             raise AppError(422, "report_fields_in_letter")
@@ -299,7 +334,9 @@ class DocumentService:
             (values["source_files"], "Source files (name and SHA-256):\n" + values["source_files"]),
             (DISCLAIMER, DISCLAIMER),
         ):
-            if needed not in body:
+            if not re.search(
+                rf"(?<!\w){re.escape(line if needed == values['officer'] else needed)}(?!\w)", body
+            ):
                 for part in line.split("\n"):
                     document.add_paragraph(part)
 
@@ -355,17 +392,21 @@ class DocumentService:
         made = []
         with as_officer(self._engine, who.user_id) as c:
             c.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"doc {case_id} {safe}"}
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+                {"k": f"doc {case_id} {safe.lower()}"},
             )
             version = c.execute(
                 text(
-                    "SELECT coalesce(max(version), 0) + 1 FROM documents WHERE case_id = CAST(:c AS uuid) AND name = :n"
+                    "SELECT coalesce(max(version), 0) + 1 FROM documents WHERE case_id = CAST(:c AS uuid) AND lower(name) = lower(:n)"
                 ),
                 {"c": case_id, "n": safe},
             ).scalar_one()
             username = c.execute(
                 text("SELECT username FROM users WHERE id = CAST(:u AS uuid)"), {"u": who.user_id}
             ).scalar()
+            # Windows file names ignore case, and a failed save may have left a file behind.
+            while any((folder / f"{safe}_v{version}.{extension}").exists() for extension, _ in outputs):
+                version += 1
             for extension, data in outputs:
                 with open(folder / f"{safe}_v{version}.{extension}", "xb") as f:  # never overwrites
                     f.write(data)

@@ -6,7 +6,7 @@ type Source = { case: string; file: string; row: number; page: number | null };
 type Message = {
   role: "officer" | "assistant";
   body: string;
-  meta: { tool?: string; refused?: boolean; written_by?: string; sources?: Source[]; source_total?: number };
+  meta: { params?: Record<string, unknown>; tool?: string; refused?: boolean; written_by?: string; sources?: Source[]; source_total?: number };
 };
 type Info = { model: "absent" | "loading" | "ready" | "failed"; tools: { name: string; fields: string[] }[] };
 
@@ -70,6 +70,15 @@ export function Assistant({ caseId }: { caseId: string }) {
         {messages.map((m, i) => (
           <li key={i} className={m.role}>
             <p className="said">{TOOL_NAMES[m.body.slice(1, -1)] ? <T t={TOOL_NAMES[m.body.slice(1, -1)]!} /> : m.body}</p>
+            {m.role === "assistant" && !!Object.keys(m.meta.params ?? {}).length && (
+              <p className="why">
+                <T t={["பயன்படுத்தப்பட்ட வடிகட்டிகள்", "Chosen by"]} />
+                {Object.entries(m.meta.params ?? {})
+                  .filter(([, v]) => v !== null)
+                  .map(([k, v]) => `${TOOL_FIELDS[k]?.[1] ?? k.replaceAll("_", " ")}: ${String(v)}`)
+                  .join("; ")}
+              </p>
+            )}
             {!!m.meta.sources?.length && (
               <details>
                 <summary>

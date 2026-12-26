@@ -19,6 +19,16 @@ _D_DMY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
 _D_DMON = re.compile(r"(?<!\d)(\d{1,2})[-\s]([A-Za-z]{3})[A-Za-z]*[-\s,]+(\d{4})(?!\d)")
 _TIME = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)")
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+_CURRENCY = re.compile(r"(?:\brs\.?|\binr|₹)\s*(?=\d)", re.I)
+_SCALE = {"thousand": 1e3, "lakh": 1e5, "lakhs": 1e5, "crore": 1e7, "crores": 1e7, "million": 1e6}
+_SCALED = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(thousand|lakhs?|crores?|million)\b", re.I)
+# Amounts and counts written as words cannot be checked against the data, so a draft may not use them.
+_WORDED = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
+    r"|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?"
+    r"|million)\b|ஆயிரம்|லட்சம்|கோடி",
+    re.I,
+)
 
 _LEGAL = re.compile(
     r"\b(?:section|sec\.|u/s)\s*\d+|\b(?:BNS|BNSS|IPC|BSA|PMLA|CrPC)\b|\bIT Act\b|Information Technology Act|பிரிவு\s*\d+",
@@ -46,7 +56,7 @@ def _day(y: str, m: int | str, d: str) -> str | None:
         return None
 
 
-def _join_phone(text: str) -> str:
+def join_phone(text: str) -> str:
     return _PHONE_SPACED.sub(lambda m: m.group(1) + m.group(2), text)
 
 
@@ -56,14 +66,19 @@ def _canon(run: str) -> str:
 
 def entities(text: str) -> set[str]:
     """Every checkable thing named in a text, in one canonical form."""
-    text = _join_phone(text)
+    text = _CURRENCY.sub(" ", join_phone(text))
     out = {f"ip {m}" for m in _IP.findall(text)}
+    for figure, scale in _SCALED.findall(text):
+        out.add(f"number {float(figure.replace(',', '')) * _SCALE[scale.lower()]:.2f}")
+    text = _SCALED.sub(" ", text)
     dates: list[str | None] = [_day(y, m, d) for y, m, d in _D_YMD.findall(text)]
     dates += [_day(y, m, d) for d, m, y in _D_DMY.findall(text)]
     dates += [
         _day(y, _MONTHS.index(m.lower()) + 1, d) for d, m, y in _D_DMON.findall(text) if m.lower() in _MONTHS
     ]
     out |= {f"date {d}" for d in dates if d}
+    if None in dates:
+        out.add("date that does not exist")
     for pattern in (_IP, _D_YMD, _D_DMY, _D_DMON):
         text = pattern.sub(" ", text)
     out |= {f"time {int(t.split(':')[0]):02d}:{t.split(':')[1]}" for t in _TIME.findall(text)}
@@ -81,11 +96,9 @@ def facts(value: Any) -> Iterable[str]:
     if isinstance(value, dict):
         for v in value.values():
             yield from facts(v)
-        yield f"number {len(value):.2f}"
     elif isinstance(value, list | tuple):
         for v in value:
             yield from facts(v)
-        yield f"number {len(value):.2f}"
     elif isinstance(value, bool) or value is None:
         return
     elif isinstance(value, datetime):
@@ -109,6 +122,9 @@ def violations(
     unknown = entities(draft) - set(facts(known)) - entities(question)
     if unknown:
         out.append("not_in_data: " + ", ".join(sorted(unknown)[:5]))
+    allowed = f"{question} {known}".lower()
+    if any(w.lower() not in allowed for w in _WORDED.findall(_SCALED.sub(" ", draft))):
+        out.append("number_in_words")
     if _VERDICT.search(draft):
         out.append("verdict_wording")
     if not legal and _LEGAL.search(draft):

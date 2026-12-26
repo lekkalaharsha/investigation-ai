@@ -36,7 +36,42 @@ _TOKENS = {
     "cell_id": "CELL", "tower": "TOWER",
 }  # fmt: skip
 TABLES = ("cdr_records", "ipdr_sessions", "caf_subscribers", "bank_transactions")
-_CODE = re.compile(r"[A-Za-z_-]{1,12}")
+# A fixed list, not a pattern: a mis-mapped column could put a name here.
+_CODES = {
+    "IN",
+    "OUT",
+    "INCOMING",
+    "OUTGOING",
+    "MOC",
+    "MTC",
+    "SMSO",
+    "SMSI",
+    "SMSMO",
+    "SMSMT",
+    "SMSIN",
+    "SMSOUT",
+    "SMS",
+    "VOICE",
+    "CALL",
+    "DATA",
+    "CFW",
+    "CFU",
+    "CF",
+    "FORWARD",
+    "UPI",
+    "IMPS",
+    "NEFT",
+    "RTGS",
+    "ATM",
+    "CASH",
+    "CHEQUE",
+    "POS",
+    "CARD",
+    "DEBIT",
+    "CREDIT",
+    "CR",
+    "DR",
+}
 
 
 def tokenise(row: dict[str, Any], key: bytes) -> dict[str, Any]:
@@ -47,7 +82,9 @@ def tokenise(row: dict[str, Any], key: bytes) -> dict[str, Any]:
         if column in _KEEP:
             out[column] = value
         elif column in _WORDS:
-            out[column] = value if _CODE.fullmatch(str(value)) else ""
+            # Only the listed code is written, never the cell itself: "UPI/<number>" must not pass as "UPI".
+            code = re.sub(r"[\s_-]", "", str(value)).upper()
+            out[column] = code if code in _CODES else ""
         elif prefix := _TOKENS.get(column):
             # The same value gets the same token wherever it appears, so links between records remain.
             digest = hmac.new(key, f"{prefix}:{str(value).strip().lower()}".encode(), hashlib.sha256)

@@ -48,19 +48,24 @@ def rapid_pairs(rows: list[Any], minutes: int, ratio: float) -> list[tuple[Any, 
     for i, credit in enumerate(rows):
         if not credit["credit"]:
             continue
-        for debit in rows[i + 1 :]:
+        same_moment = [r for r in rows[:i] if r["at"] == credit["at"]]
+        for debit in [*rows[i + 1 :], *same_moment]:
             if debit["at"] - credit["at"] > timedelta(minutes=minutes):
                 break
             if (
                 debit["account_no"] == credit["account_no"]
                 and debit["file"] == credit["file"]
-                and debit["at"] > credit["at"]
                 and debit["debit"]
                 and float(debit["debit"]) >= ratio * float(credit["credit"])
             ):
                 pairs.append((credit, debit))
                 break
     return pairs
+
+
+def date_only(at: Any) -> bool:
+    """A statement that gives no time of day: only the date can be compared."""
+    return bool((at.hour, at.minute, at.second) == (0, 0, 0))
 
 
 def rapid_transfers(ctx: Context, **filters: Any) -> Result:
@@ -75,6 +80,8 @@ def rapid_transfers(ctx: Context, **filters: Any) -> Result:
             for c, d in pairs
         ],
     }  # fmt: skip
+    if any(date_only(c["at"]) or date_only(d["at"]) for c, d in pairs):
+        values["day_level"] = True
     return Result(
         values if pairs else {},
         _cite(ctx, [r for pair in pairs for r in pair]),
@@ -101,6 +108,8 @@ def amount_total(ctx: Context, kind: str = "credit", **filters: Any) -> Result:
     rows, params = transactions(ctx, **filters)
     hit = [r for r in rows if r[kind]]
     values = {"total": sum(r[kind] for r in hit), "count": len(hit), "kind": kind} if hit else {}
+    if len(accounts := {r["account_no"] for r in hit}) > 1:
+        values["accounts"] = len(accounts)
     return Result(values, _cite(ctx, hit), params | {"kind": kind})
 
 
@@ -139,7 +148,10 @@ def call_before_credit(ctx: Context, min_amount: float | None = None, **filters:
     for r in rows:
         if not r["credit"] or r["credit"] < minimum:
             continue
-        before = [c for c in phone_rows if timedelta(0) <= r["at"] - c["at"] <= window]
+        if date_only(r["at"]):
+            before = [c for c in phone_rows if c["at"].date() == r["at"].date()]
+        else:
+            before = [c for c in phone_rows if timedelta(0) <= r["at"] - c["at"] <= window]
         if before:
             matched.append(r)
             linked |= {(c["file"], c["row_no"]): c for c in before}
@@ -147,6 +159,8 @@ def call_before_credit(ctx: Context, min_amount: float | None = None, **filters:
         "count": len(matched),
         "matches": [{"at": r["at"], "credit": r["credit"]} for r in matched],
     }
+    if any(date_only(r["at"]) for r in matched):
+        values["day_level"] = True
     cited = _cite(ctx, matched) + [ctx.row(c, "msisdn", "other_party", "at") for c in linked.values()]
     return Result(
         values if matched else {},

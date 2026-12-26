@@ -20,3 +20,4 @@ vendor/
 frontend/dist/
 frontend/node_modules/
 *.tsbuildinfo
+investigation-ai-colab.zip

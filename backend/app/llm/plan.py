@@ -1,10 +1,12 @@
 """Question -> tool and arguments. The model chooses; identifiers are read from the question by code."""
 
+import contextlib
 import json
 import re
+from datetime import date
 from typing import Any
 
-from app.core.guard import tamil_share
+from app.core.guard import join_phone, tamil_share
 from app.llm.client import Model, ModelError
 from app.tools.registry import TOOLS
 
@@ -14,6 +16,9 @@ _ACCOUNT = re.compile(r"(?<!\d)\d{11,14}(?!\d)")
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 _PORT = re.compile(r"(?:\bport|போர்ட்)\D{0,3}(\d{2,5})(?!\d)", re.I)
 _DATE = re.compile(r"(?<!\d)(\d{4}-\d\d-\d\d)(?!\d)")
+_DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
+_AFTER = re.compile(r"\b(?:after|since|from|onwards)\b|பிறகு|முதல்|\b(?:apparam|apram|piragu)\b", re.I)
+_BEFORE = re.compile(r"\b(?:before|until|till|upto|up to)\b|முன்|வரை|\b(?:munnadi|varaikkum)\b", re.I)
 _CLOCK = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 
 PLAN_SCHEMA = {
@@ -49,6 +54,7 @@ def _system() -> str:
 def from_question(question: str, files: list[str]) -> dict[str, Any]:
     """Identifiers the officer typed. They override whatever the model wrote."""
     out: dict[str, Any] = {}
+    question = join_phone(question)
     if found := _IP.search(question):
         out["ip"] = found[0]
     if found := _PORT.search(question):
@@ -66,31 +72,64 @@ def from_question(question: str, files: list[str]) -> dict[str, Any]:
     ]:
         out["file"] = max(named, key=len)
     dates = _DATE.findall(question)
+    for d, m, y in _DATE_DMY.findall(question):
+        with contextlib.suppress(ValueError):
+            dates.append(date(int(y), int(m), int(d)).isoformat())
     if dates:
         out["dates"] = sorted(dates)
+        if len(dates) == 1 and bool(_AFTER.search(question)) != bool(_BEFORE.search(question)):
+            out["direction"] = "after" if _AFTER.search(question) else "before"
     if found := _CLOCK.search(question):
         out["clock"] = f"{int(found[1]):02d}:{found[2]}"
     return out
 
 
-def apply_identifiers(tool: str, args: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
+def apply_identifiers(
+    tool: str,
+    args: dict[str, Any],
+    found: dict[str, Any],
+    question: str = "",
+    previous: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """An identifier reaches a tool only if the officer typed it, now or earlier in this conversation."""
     fields = TOOLS[tool].args.model_fields
     out = {k: v for k, v in args.items() if k in fields and v not in (None, "")}
+    before = (previous or {}).get("args", {})
+    said = join_phone(question).lower()
+    earlier = {str(before[k]) for k in ("number", "with_number") if k in before}
+    for name in ("ip", "port", "imei", "account", "number", "with_number"):
+        if name not in out:
+            continue
+        value = str(out[name])
+        known = earlier if name in ("number", "with_number") else {str(before.get(name))}
+        typed = name in ("number", "with_number") and value in found.get("numbers", [])
+        if not (typed or value in known or (name != "port" and value.lower() in said)):
+            del out[name]
     for name in ("ip", "port", "imei", "account", "file"):
         if name in fields and name in found:
             out[name] = found[name]
-    if "file" not in found:
+    if "file" not in found and out.get("file") != before.get("file"):
         out.pop("file", None)  # a file name is only ever taken from the question, never made up
     numbers = found.get("numbers", [])
     if numbers:
-        if "number" in fields:
+        if len(numbers) == 1 and str(args.get("with_number")) == numbers[0]:
+            # the officer named the other party; whose records stays as it was
+            out["with_number"] = numbers[0]
+            out.pop("number", None)
+            if "number" in before:
+                out["number"] = before["number"]
+        elif "number" in fields:
             out["number"] = numbers[0]
-        if "with_number" in fields and len(numbers) > 1:
-            out["with_number"] = numbers[1]
+            if "with_number" in fields and len(numbers) > 1:
+                out["with_number"] = numbers[1]
     dates = found.get("dates", [])
     if dates and "date_from" in fields:
-        out["date_from"] = dates[0]
-        if "date_to" in fields:
+        direction = found.get("direction") if "date_to" in fields else None
+        out.pop("date_from", None)
+        out.pop("date_to", None)
+        if direction != "before":
+            out["date_from"] = dates[0]
+        if "date_to" in fields and direction != "after":
             out["date_to"] = dates[-1]
     if "at" in fields and dates and "clock" in found:
         out["at"] = f"{dates[0]}T{found['clock']}:00"
@@ -113,7 +152,8 @@ def make_plan(
                 return {"tool": "none", "args": {}}
             if tool in TOOLS:
                 args = reply.get("args") or {}
-                return {"tool": tool, "args": apply_identifiers(tool, args, from_question(question, files))}
+                found = from_question(question, files)
+                return {"tool": tool, "args": apply_identifiers(tool, args, found, question, previous)}
             error = "unknown_tool"
         except (ValueError, KeyError, TypeError) as e:
             error = type(e).__name__

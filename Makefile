@@ -30,6 +30,8 @@ test: frontend/dist/index.html
 	cd backend && $(PY) -m pytest -q
 eval-oracle: data  ## tools, guard and templates against the gold questions, no model
 	$(PY) $(QA)/run_eval.py --mode oracle
+colab-zip:       ## the committed code as a zip for the Colab notebook
+	git archive --format=zip -o investigation-ai-colab.zip HEAD
 lint:
 	cd backend && $(PY) -m ruff check . && $(PY) -m ruff format --check . && $(PY) -m mypy app
 	cd frontend && npm run lint

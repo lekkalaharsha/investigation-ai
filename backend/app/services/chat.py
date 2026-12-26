@@ -111,6 +111,7 @@ class ChatService:
         meta = {
             "tool": got.tool,
             "args": got.args,
+            "params": got.params,
             "refused": got.refused,
             "written_by": got.written_by,
             "language": got.language,

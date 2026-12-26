@@ -26,7 +26,7 @@ This runs the app's own import and answer pipeline with a local model and scores
 
 Before you start: *Runtime → Change runtime type → GPU*. Then run the cells in order.
 """),
-    md("## 1. Upload the code\nUpload `investigation-ai-colab.zip` when asked."),
+    md("## 1. Upload the code\nOn your PC, `make colab-zip` writes `investigation-ai-colab.zip`. Upload it when asked."),
     code("""
 from google.colab import files
 up = files.upload()
@@ -46,7 +46,8 @@ os.environ["PGPASSWORD_EVAL"] = "throwaway-colab-only"
 """),
     md("## 3. Python packages and synthetic cases"),
     code("""
-!pip -q install -e backend huggingface_hub
+!python --version
+!pip -q install --ignore-requires-python -e backend huggingface_hub
 !python benchmarks/qa/generate_cases.py --out data/synthetic
 !python benchmarks/qa/paraphrases.py --gold data/synthetic/gold_qa.jsonl --out data/synthetic/paraphrase_qa.jsonl
 """),

@@ -127,8 +127,11 @@ def spikes(ctx: Context, **filters: Any) -> Result:
     if not per_day:
         return Result(params=params)
     counts = list(per_day.values())
-    threshold = statistics.mean(counts) + ctx.rules.spike.sigma * statistics.pstdev(counts)
-    days = sorted(d for d, c in per_day.items() if c >= threshold)
+    spread = statistics.pstdev(counts)
+    threshold = statistics.mean(counts) + ctx.rules.spike.sigma * spread
+    days = sorted(
+        d for d, c in per_day.items() if spread > 0 and c >= threshold
+    )  # flat activity has no spike
     params |= {"sigma": ctx.rules.spike.sigma, "threshold": round(threshold, 1)}
     return Result(
         {"days": [{"date": d, "count": per_day[d]} for d in days]} if days else {},

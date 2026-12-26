@@ -49,7 +49,7 @@ def shared_identity(ctx: Context, imei: str | None = None) -> Result:
         for value, members in by_value.items():
             numbers = sorted({m["msisdn"] for m in members})
             wanted = imei is None or (label == "imei" and value == imei)
-            if wanted and (len(numbers) > 1 or imei is not None):
+            if wanted and len(numbers) > 1:
                 groups.append({"kind": label, "value": value, "numbers": numbers, "rows": members})
     cited = {(m["file"], m["row_no"]): m for g in groups for m in g["rows"]}
     return Result(
@@ -84,7 +84,7 @@ def number_profile(ctx: Context, number: str) -> Result:
     calls, _ = call_tools.calls(ctx, with_number=number) if contact else call_tools.calls(ctx, number=number)
     forms = _forms(ctx, "r.msisdn = :n", {"n": number})
     sessions = ctx.records("ipdr_sessions", _IPDR, ["r.subscriber_id = :n"], {"n": number})
-    if not (calls or forms or sessions):
+    if not (calls or forms or sessions or (contact and call_tools.calls(ctx, number=number)[0])):
         return Result(params={"number": number})
     values: dict[str, Any] = {
         "number": number,
@@ -95,11 +95,16 @@ def number_profile(ctx: Context, number: str) -> Result:
         values |= {"first": calls[0]["at"], "last": calls[-1]["at"]}
         if contact:
             values["with"] = subject
+    own: list[Any] = []
+    if contact:  # a second target may have a call list of their own in this case
+        own, _ = call_tools.calls(ctx, number=number)
+        if own:
+            values["own_records"] = len(own)
     if forms:
         values["names"] = sorted({r["name"] for r in forms if r["name"]})
     rows = (
         [ctx.row(r, *_CAF_FIELDS) for r in forms]
-        + [ctx.row(r, "msisdn", "other_party", "at", "call_type") for r in calls]
+        + [ctx.row(r, "msisdn", "other_party", "at", "call_type") for r in [*calls, *own]]
         + [ctx.row(r, *_IPDR_FIELDS) for r in sessions]
     )
     return Result(values, rows, {"number": number})
