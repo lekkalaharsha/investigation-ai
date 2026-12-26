@@ -9,6 +9,17 @@ Format per entry:
 - Known limitations / follow-ups: …
 ```
 
+## 2026-12-26 — M2 Parsers and import
+- Changed: CDR, IPDR, subscriber (CAF) and bank parsers with per-row source; column picker for unknown layouts, remembered for next time; imports run as resumable jobs in a memory-limited reader process; import summary with rejected rows and reasons; index of numbers, accounts, IMEIs and names for later cross-case links; the log accepts only listed words.
+- Tests: parsed rows match the synthetic gold data; 100,000 call records listed and imported in 16.6 s on this PC.
+- Also fixed: findings of the independent M1 review and two automated security reviews (an odd file date or name no longer aborts a scan; an unfinished scan is shown and blocks import; a folder swapped for a link is not followed; one bad file no longer stops a job).
+- FR covered: 2.4 (index only), 3.4, 3.5, 5.1–5.6, NFR-Rel, NFR-Perf (import).
+- Known limitations:
+  - Only one sheet of a workbook is imported; the summary says how many others were not read.
+  - Layouts were tested on synthetic files only. Real operator and bank exports may need the column picker or new column names.
+  - A closed case still finishes an import that was already confirmed.
+  - If a file changes after the officer corrected its record type, the correction must be made again.
+
 ## 2026-12-26 — M1 Cases, folder intake, evidence integrity
 - Changed: cases (create, edit, close, reopen, history), one hand-picked evidence folder per case, read-only scan with SHA-256, inventory, type correction, confirmation of a subset (stored as a queued job; M2 runs it).
 - Tests: 282 passed, 0 skipped, plus 1 non-strict expected failure (the browser component check, see below). `make lint` and `make bench-oracle` pass.
@@ -17,9 +28,9 @@ Format per entry:
 - Commit security review (4 rounds), all fixed with tests: first hashes are kept per folder and never deleted; a file that cannot be read is "could not be checked", not unchanged; links are refused without being followed; every workbook part has one size limit, checked against its real unpacked size.
 - Known limitations:
   - The window's browser component (Microsoft's shared WebView2) sometimes connects to Microsoft from its own main process: 1 of 8 watched runs. See the M0 correction below.
-  - Office files and PDFs are opened inside the app process, so a crafted file could use much memory or close the app. Plan: the M2 import worker reads files in a separate, memory-limited process.
+  - While listing a folder, Office files and PDFs are still opened inside the app process (imports use a separate, memory-limited process since M2).
   - An XLSX with a single part over 100 MB unpacked is refused; save it as CSV.
-  - The folder is remembered by its path. If a pen drive gets another drive letter after files were confirmed, the case cannot be pointed at it (to fix in M2 by matching hashes).
+  - Fixed in M2: after a drive letter changes, the case can be pointed at the same files (matched by hash).
   - Two officers may pick the same folder without being told.
 
 ## 2026-12-26 — M0 Foundation

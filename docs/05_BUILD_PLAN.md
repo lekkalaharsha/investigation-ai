@@ -21,15 +21,15 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [x] **M1.5 Confirm + subset + correct type**: parse only after confirmation; subset selection; IO can reclassify; one bad file never stops the batch. *FR-3.3, 3.4, 3.5, NFR-Rel*
 
 ## M2 — Parsers + import summary (Day 5–8)
-- [ ] **M2.1 Layout engine**: header-signature matching → column map; unknown layout → mapping UI proposal the IO confirms, saved as a layout profile. *FR-3.4, 5.1* From M0: replace the shape check in `core/log_policy.py` with fixed value lists before case data is parsed.
-- [ ] **M2.2 CDR** CSV/XLSX/XLS with metadata lines above header, 2+ operator layouts (`cdr_alpha.csv`, `cdr_beta_C2.xlsx`: different header names/order/date formats). *FR-5.1* *AC:* row counts/field values match gold.
-- [ ] **M2.3 IPDR** incl. public IP/port/NAT fields. *FR-5.2*
-- [ ] **M2.4 CAF** CSV/XLSX/**text-layer PDF**. *FR-5.3*
-- [ ] **M2.5 Bank statements** CSV/XLSX/PDF, ≥ 3 layouts (A with Withdrawal/Deposit, B with Debit/Credit/Mode + other date format, C = PDF text lines), mode + counterparty + UPI/ref extraction. *FR-5.4*
-- [ ] **M2.6 Provenance + import summary**: every row keeps `(file,row|page)`; summary = rows read, rejected **with reasons**, warnings; nothing silently dropped. *FR-5.5, 5.6* *AC:* `cdr_alpha.csv` → read = manifest `rows_read`, rejected = the 4 planted rows with reasons (`bad_date`, `missing_called`, `bad_duration`, `short_row`); `bank_B.csv` → 1 rejected.
-- [ ] **M2.7 Jobs resumable**: parse as a job with checkpoints; kill the app mid-parse → resumes without duplicates. *NFR-Rel*
-- [ ] **M2.8 Performance**: 100k-row CDR (`make data BIG=1`) ≤ 3 min on reference machine. *NFR-Perf*
-- [ ] **M2.9 Entity index** (phone, IMEI, account, name, IP, VPA) populated at parse time for cross-case links. *FR-2.4*
+- [x] **M2.1 Layout engine**: header-signature matching → column map; unknown layout → mapping UI proposal the IO confirms, saved as a layout profile. *FR-3.4, 5.1* From M0: replace the shape check in `core/log_policy.py` with fixed value lists before case data is parsed.
+- [x] **M2.2 CDR** CSV/XLSX/XLS with metadata lines above header, 2+ operator layouts (`cdr_alpha.csv`, `cdr_beta_C2.xlsx`: different header names/order/date formats). *FR-5.1* *AC:* row counts/field values match gold.
+- [x] **M2.3 IPDR** incl. public IP/port/NAT fields. *FR-5.2*
+- [x] **M2.4 CAF** CSV/XLSX/**text-layer PDF**. *FR-5.3*
+- [x] **M2.5 Bank statements** CSV/XLSX/PDF, ≥ 3 layouts (A with Withdrawal/Deposit, B with Debit/Credit/Mode + other date format, C = PDF text lines), mode + counterparty + UPI/ref extraction. *FR-5.4*
+- [x] **M2.6 Provenance + import summary**: every row keeps `(file,row|page)`; summary = rows read, rejected **with reasons**, warnings; nothing silently dropped. *FR-5.5, 5.6* *AC:* `cdr_alpha.csv` → read = manifest `rows_read`, rejected = the 4 planted rows with reasons (`bad_date`, `missing_called`, `bad_duration`, `short_row`); `bank_B.csv` → 1 rejected.
+- [x] **M2.7 Jobs resumable**: parse as a job with checkpoints; kill the app mid-parse → resumes without duplicates. *NFR-Rel*
+- [x] **M2.8 Performance**: 100k-row CDR (`make data BIG=1`) ≤ 3 min on reference machine. *NFR-Perf*
+- [x] **M2.9 Entity index** (phone, IMEI, account, name, IP, VPA) populated at parse time for cross-case links. *FR-2.4*
 
 ## M3 — Local model + answer pipeline core (Day 9–12)
 - [ ] **M3.0 Model selection by benchmark** (`make bench-llm`): candidates incl. 3–4B **and** 7–9B Q4 (e.g. Qwen2.5/3, Gemma 3, Llama 3.x, Sarvam if licence fits). Measure on `gold_qa.jsonl` through the real pipeline: value accuracy (Tamil/EN/mixed), fabrication, refusal, JSON-valid, tokens/s, p95 latency, RAM/VRAM. Pick the **smallest** model that passes gates; **state the minimum hardware** it implies. Write `adr/0002-model.md`. *FR-15.1, 15.12* 

@@ -34,10 +34,10 @@ Report numbers per language and per kind; never tune on the evaluation seed (M9.
 | 2.1–2.3 | services/cases, api/case_routes | test_cases_api.py, test_ui.py | ☑ M1 |
 | 2.2 | services/cases | test_cases_api.py (only an officer action creates a case or assigns a folder; one case, one folder) | ☑ M1 |
 | 2.4 | tools/cross_case | eval `cross_case.*`, `b_link_c1.*` | ☐ |
-| 3.1–3.5 | services/evidence, parsers/classify, core/record_type | test_classify.py (matches `truth/manifest.json`), test_evidence.py, test_cases_api.py | ☑ M1; 3.5 for parsing M2 |
+| 3.1–3.5 | services/evidence, parsers/classify, core/record_type | test_classify.py (matches `truth/manifest.json`), test_evidence.py, test_cases_api.py | ☑ M1, M2 |
 | 4.1–4.2 | services/evidence, migrations/0002 (hash columns cannot be updated) | test_evidence.py (hashes, no writes, read-only folder), test_cases_api.py (rescan) | ☑ M1 |
 | 4.3–4.4 | docs/ | `check_documents.py` (report/letter/email), test_versioning.py | ☐ |
-| 5.1–5.6 | parsers/ | test_parse_cdr/ipdr/caf/bank.py, test_import_summary.py (4+1 rejected rows w/ reasons) | ☐ |
+| 5.1–5.6 | parsers/ | test_parsers.py (row by row against gold), test_imports.py (4+1 rejected rows with reasons), test_perf.py, test_ui.py | ☑ M2 |
 | 6.x (opt.) | services/ocr | test_ocr_flags.py | ☐ |
 | 7.1–7.5 | llm/, api/chat | eval (all kinds, EN/TA/Tanglish, `fu*` follow-ups) | ☐ |
 | 7.4 | core/guard, tools | eval `refuse_*`, guard unit tests | ☐ |

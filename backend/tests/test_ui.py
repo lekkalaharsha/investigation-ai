@@ -175,6 +175,33 @@ def test_case_from_creation_to_confirmed_import(page: Page, tmp_path_factory: py
     shot(page, "cases")
 
 
+def test_columns_are_chosen_and_rejected_rows_are_shown(
+    page: Page, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    folder = tmp_path_factory.mktemp("strange")
+    (folder / "calls.csv").write_text(
+        "From,To,When,Secs\n6000100001,6000100002,01-09-2026 10:00:00,5\n6000100001,,01-09-2026 11:00:00,5\n",
+        encoding="utf-8",
+    )
+    fill(
+        page, crime_no="TN/CCW/0002/2026", incident_date="2026-11-30", station="Cyber PS", district="Chennai"
+    )
+    button(page, "Create case")
+    fill(page, path=str(folder))
+    button(page, "Use this folder")
+    page.get_by_label("Record type of calls.csv").select_option("cdr")
+    page.get_by_label("Import calls.csv").check()
+    button(page, "Import 1 selected file")
+    page.get_by_label("Calling number").select_option("0", timeout=30_000)
+    page.get_by_label("Called number").select_option("1")
+    page.get_by_label("Date and time").select_option("2")
+    button(page, "Use these columns")
+    page.get_by_text("1 row was not imported").click(timeout=30_000)
+    expect(page.get_by_text("The called number is missing")).to_be_visible()
+    shot(page, "rejected")
+    button(page, "All cases")
+
+
 def test_reload_keeps_the_app_usable(page: Page) -> None:
     page.reload()
     expect(page.get_by_role("heading", name="Log in")).to_be_visible()
