@@ -9,38 +9,13 @@ from datetime import UTC
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from app.api.security import RequireRole
-from app.services.audit import AuditLog
-from app.services.auth import AuthError, AuthService, Principal
+from app.api.deps import Admin, Anyone, AnyoneEvenLocked, Audit, Auth, Body
 
 router = APIRouter(prefix="/api")
-
-Officer = Annotated[Principal, Depends(RequireRole("io"))]
-Admin = Annotated[Principal, Depends(RequireRole("admin"))]
-Anyone = Annotated[Principal, Depends(RequireRole("io", "admin"))]
-AnyoneEvenLocked = Annotated[Principal, Depends(RequireRole("io", "admin", allow_locked=True, touch=False))]
-
-
-def _auth(request: Request) -> AuthService:
-    service: AuthService = request.app.state.auth
-    return service
-
-
-def _audit(request: Request) -> AuditLog:
-    service: AuditLog = request.app.state.audit
-    return service
-
-
-Auth = Annotated[AuthService, Depends(_auth)]
-Audit = Annotated[AuditLog, Depends(_audit)]
-
-
-class Body(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class Credentials(Body):
@@ -164,22 +139,3 @@ def audit_export(who: Admin, audit: Audit) -> Response:
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="audit_log.csv"'},
     )
-
-
-# -- officer work, built in later milestones ----------------------------------------------------------
-# The role guard exists from day one, so an admin can never reach these (FR-1.3).
-
-
-@router.post("/cases/{case_id}/chat")
-def chat(case_id: str, who: Officer) -> None:
-    raise AuthError(501, "not_built_yet")
-
-
-@router.post("/cases/{case_id}/parse")
-def parse(case_id: str, who: Officer) -> None:
-    raise AuthError(501, "not_built_yet")
-
-
-@router.post("/cases/{case_id}/documents")
-def generate_document(case_id: str, who: Officer) -> None:
-    raise AuthError(501, "not_built_yet")

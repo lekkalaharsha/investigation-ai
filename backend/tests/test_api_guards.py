@@ -19,7 +19,21 @@ from app.services.audit import AuditLog
 UID = "3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"
 Headers = dict[str, str]
 CASE = "/api/cases/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"
-IO_ONLY = [("POST", f"{CASE}/chat"), ("POST", f"{CASE}/parse"), ("POST", f"{CASE}/documents")]
+NOT_BUILT = [("POST", f"{CASE}/chat"), ("POST", f"{CASE}/documents")]
+IO_ONLY = [
+    *NOT_BUILT,
+    ("POST", f"{CASE}/parse"),
+    ("GET", "/api/cases"),
+    ("POST", "/api/cases"),
+    ("GET", CASE),
+    ("PATCH", CASE),
+    ("GET", f"{CASE}/history"),
+    ("GET", f"{CASE}/files"),
+    ("PATCH", f"{CASE}/files/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"),
+    ("POST", f"{CASE}/status"),
+    ("POST", f"{CASE}/folder"),
+    ("POST", f"{CASE}/scan"),
+]
 ADMIN_ONLY = [
     ("GET", "/api/admin/users"),
     ("POST", "/api/admin/users"),
@@ -60,7 +74,7 @@ def test_admin_cannot_chat_parse_or_generate(
     assert (r.status_code, r.json()) == (403, {"error": "role_not_allowed"})
 
 
-@pytest.mark.parametrize(("method", "path"), IO_ONLY)
+@pytest.mark.parametrize(("method", "path"), NOT_BUILT)
 def test_officer_reaches_routes_that_are_not_built_yet(
     client: TestClient, officer: Headers, method: str, path: str
 ) -> None:
@@ -84,7 +98,7 @@ def test_a_locked_session_opens_nothing(client: TestClient, admin: Headers, offi
             path = route.path.removeprefix("/api")
             if role not in (roles_of(route) or set()) or path in allowed:
                 continue
-            url = "/api" + path.replace("{user_id}", UID).replace("{case_id}", UID)
+            url = "/api" + path.replace("{user_id}", UID).replace("{case_id}", UID).replace("{file_id}", UID)
             r = client.request(sorted(route.methods)[0], url, headers=who, json={})
             assert (r.status_code, r.json()) == (423, {"error": "session_locked"}), path
             checked += 1

@@ -8,8 +8,9 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.errors import AppError
 from app.netguard import is_loopback
-from app.services.auth import AuthError, AuthService, Principal
+from app.services.auth import AuthService, Principal
 
 # Everything else must carry a RequireRole dependency (tests/test_api_guards.py checks every route).
 PUBLIC_ROUTES = {("GET", "/api/setup"), ("POST", "/api/setup/admin"), ("POST", "/api/auth/login")}
@@ -78,7 +79,7 @@ class RequireRole:
         auth: AuthService = request.app.state.auth
         principal = auth.authenticate(x_session, touch=self._touch)
         if principal.role not in self.roles:
-            raise AuthError(403, "role_not_allowed")
+            raise AppError(403, "role_not_allowed")
         if principal.locked and not self._allow_locked:
-            raise AuthError(423, "session_locked")
+            raise AppError(423, "session_locked")
         return principal

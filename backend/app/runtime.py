@@ -18,6 +18,7 @@ from app.pg.lock import InstanceLock
 from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
+from app.services.cases import CaseService
 
 log = get_logger()
 
@@ -56,7 +57,8 @@ class Runtime:
             )
             auth = AuthService(self._db.app, audit, settings.app, computer_name=computer)
             auth.end_open_sessions()
-            self._serve(auth, audit, settings.app.server.host)
+            cases = CaseService(self._db.app, audit, self._data_root)
+            self._serve(auth, audit, cases, settings.app.server.host)
             audit.append("app_started")
             log.info("app_started", port=self.port, duration_ms=round((time.monotonic() - began) * 1000))
         except BaseException:
@@ -64,7 +66,7 @@ class Runtime:
             self.stop()
             raise
 
-    def _serve(self, auth: AuthService, audit: AuditLog, host: str) -> None:
+    def _serve(self, auth: AuthService, audit: AuditLog, cases: CaseService, host: str) -> None:
         # Bind first and hand the open socket over, so no other program can take the port in between.
         listener = socket.socket()
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -72,7 +74,12 @@ class Runtime:
         listener.bind((host, 0))
         self.port = listener.getsockname()[1]
         api = create_app(
-            auth=auth, audit=audit, port=self.port, launch_token=self.launch_token, ui_dir=self._ui_dir
+            auth=auth,
+            audit=audit,
+            cases=cases,
+            port=self.port,
+            launch_token=self.launch_token,
+            ui_dir=self._ui_dir,
         )
         config = uvicorn.Config(
             api,

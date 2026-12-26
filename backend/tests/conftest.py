@@ -20,6 +20,7 @@ from app.pg.lock import AlreadyRunningError, InstanceLock
 from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
+from app.services.cases import CaseService
 
 block_outbound()
 
@@ -91,7 +92,7 @@ def db(migrated: Database, pg: EmbeddedPostgres) -> Database:
     """An empty database. Only a superuser with triggers switched off can empty the audit log."""
     with superuser(pg) as c:
         c.execute("SET session_replication_role = replica")
-        c.execute("TRUNCATE audit_log, sessions, users")
+        c.execute("TRUNCATE audit_log, sessions, users, cases, files, jobs")
         c.execute("ALTER SEQUENCE audit_log_seq RESTART")
     return migrated
 
@@ -111,10 +112,11 @@ def audit(db: Database, clock: Clock, tmp_path: Path) -> AuditLog:
 
 
 @pytest.fixture
-def client(db: Database, audit: AuditLog, clock: Clock) -> TestClient:
+def client(db: Database, audit: AuditLog, clock: Clock, tmp_path: Path) -> TestClient:
     settings = load_settings()
     auth = AuthService(db.app, audit, settings.app, clock=clock)
-    app = create_app(auth=auth, audit=audit, port=PORT, launch_token=LAUNCH_TOKEN)
+    cases = CaseService(db.app, audit, tmp_path / "app data", clock=clock)
+    app = create_app(auth=auth, audit=audit, cases=cases, port=PORT, launch_token=LAUNCH_TOKEN)
     return TestClient(
         app,
         base_url=f"http://127.0.0.1:{PORT}",

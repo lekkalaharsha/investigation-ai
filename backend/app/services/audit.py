@@ -102,6 +102,12 @@ class AuditLog:
             rows = c.execute(text(sql), {"before": before or 2**62, "limit": limit})
             return [AuditRecord(*r) for r in rows]
 
+    def of_case(self, case_id: str, limit: int = 500) -> list[AuditRecord]:
+        """Newest first."""
+        sql = f"SELECT {_COLUMNS} FROM audit_log WHERE case_id = CAST(:c AS uuid) ORDER BY seq DESC LIMIT :n"  # noqa: S608
+        with self._engine.connect() as c:
+            return [AuditRecord(*r) for r in c.execute(text(sql), {"c": case_id, "n": limit})]
+
     def oldest_first(self) -> Iterator[AuditRecord]:
         sql = f"SELECT {_COLUMNS} FROM audit_log ORDER BY seq"  # noqa: S608 - constant column list
         with self._engine.connect().execution_options(yield_per=1000) as c:

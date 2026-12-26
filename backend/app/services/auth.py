@@ -14,16 +14,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.auth_policy import after_failure, is_idle, is_locked_out, password_problem, username_problem
 from app.core.config import AppConfig
+from app.core.errors import AppError as AuthError
 from app.services.audit import AuditLog
 
 _SETUP_LOCK = 7_201_301
-
-
-class AuthError(Exception):
-    def __init__(self, status: int, code: str) -> None:
-        super().__init__(code)
-        self.status = status
-        self.code = code
 
 
 @dataclass(frozen=True)
