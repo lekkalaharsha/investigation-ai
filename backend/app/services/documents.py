@@ -27,6 +27,7 @@ from sqlalchemy import Connection, Engine, text
 
 from app.core.config import AnalysisConfig
 from app.core.errors import AppError
+from app.core.guard import tamil_share
 from app.llm import render
 from app.services.audit import AuditLog
 from app.services.auth import Principal
@@ -211,8 +212,13 @@ def to_pdf(body: str) -> bytes:
     pdf.add_page()
     pdf.add_font("body", fname=str(font))
     pdf.set_font("body", size=11)
-    pdf.set_text_shaping(True)  # Tamil vowel signs must be placed by shaping, not character by character
     for line in body.split("\n"):
+        # Tamil vowel signs are placed by shaping. Wrapped text guesses the script from the first letter, so a
+        # line such as "Station: <Tamil>" has to be told that it contains Tamil.
+        if tamil_share(line) > 0:
+            pdf.set_text_shaping(True, script="taml", language="tam")
+        else:
+            pdf.set_text_shaping(True)
         pdf.multi_cell(
             0,
             6,

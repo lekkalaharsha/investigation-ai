@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -186,3 +187,21 @@ def test_a_number_from_the_last_answer_can_be_asked_about() -> None:
     assert got == {"with_number": "6000100002"}
     other = apply_identifiers("record_count", {"with_number": "6999999999"}, {}, question, before)
     assert other == {}
+
+
+def drawn(line: str) -> str:
+    """The glyphs of a one-line PDF in the order they sit on the page."""
+    import pdfplumber
+
+    from app.services.documents import to_pdf
+
+    with pdfplumber.open(io.BytesIO(to_pdf(line))) as pdf:
+        found = "".join(c["text"] for c in sorted(pdf.pages[0].chars, key=lambda c: c["x0"]))
+    return re.sub(r"\(cid:\d+\)", "(cid)", found)
+
+
+@pytest.mark.parametrize("prefix", ["Station: ", "6000100002 "])
+def test_tamil_is_drawn_the_same_whatever_the_line_starts_with(prefix: str) -> None:
+    """A Tamil-only line is shaped correctly; a line starting in English must give the same glyphs."""
+    word = "சென்னை"
+    assert drawn(prefix + word).endswith(drawn(word))
