@@ -1,0 +1,69 @@
+"""Blocks outbound connections made by this Python process (FR-14.2).
+
+It covers Python sockets, DNS lookups and asyncio. It cannot see native code (libpq, WebView2) or child
+processes; those are covered by loopback-only settings, the process-tree check in tests/test_offline.py and
+the optional firewall rule.
+"""
+
+import ipaddress
+import sys
+from typing import Any
+
+_installed = False
+
+
+class OutboundBlockedError(ConnectionError):
+    """Something tried to reach another machine."""
+
+    def __init__(self) -> None:
+        super().__init__("outbound network access is blocked")
+
+
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _check(address: Any) -> None:
+    host = address[0] if isinstance(address, tuple) and address else address
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if not isinstance(host, str) or not is_loopback(host):
+        raise OutboundBlockedError
+
+
+def _hook(event: str, args: tuple[Any, ...]) -> None:
+    if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        # sendmsg reports None when the socket is already connected, and connect was checked then
+        if event == "socket.sendmsg" and args[1] is None:
+            return
+        _check(args[1])
+    elif event == "socket.getaddrinfo":
+        if args[0] is not None:
+            _check(args[0])
+    elif event in ("socket.gethostbyname", "socket.gethostbyaddr"):
+        _check(args[0])
+
+
+def block_outbound() -> None:
+    """Permanent for this process: Python audit hooks cannot be removed."""
+    global _installed
+    if _installed:
+        return
+    _installed = True
+    sys.addaudithook(_hook)
+    if sys.platform == "win32":
+        # The Windows event loop connects through its own API, which raises no audit event.
+        from asyncio import windows_events
+
+        original = windows_events.IocpProactor.connect
+
+        def connect(self: Any, conn: Any, address: Any) -> Any:
+            _check(address)
+            return original(self, conn, address)
+
+        windows_events.IocpProactor.connect = connect  # type: ignore[method-assign]
