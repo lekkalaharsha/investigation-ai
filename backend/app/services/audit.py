@@ -146,8 +146,8 @@ class AuditLog:
         known, problem = self._read_head()
         if known is not None and known != previous and not self._exists(known):
             return  # entries were cut off earlier: keep the evidence instead of moving on
-        if previous is None and problem == "head_record_missing":
-            problem = None  # the very first entry
+        if previous is None and record.seq == 1 and problem == "head_record_missing":
+            problem = None  # the very first entry; after a wipe the numbering would go on instead
         try:
             tmp = self._head_file.with_suffix(".tmp")
             with tmp.open("w", encoding="ascii") as f:

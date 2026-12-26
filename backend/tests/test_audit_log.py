@@ -115,3 +115,13 @@ def test_a_damaged_head_file_is_not_called_a_removal(audit: AuditLog, pg: Embedd
         c.execute("SET session_replication_role = replica")
         c.execute("DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log)")
     assert audit.verify().problem == "newest_entries_removed"
+
+
+def test_wiping_the_whole_log_and_the_head_file_is_detected(audit: AuditLog, pg: EmbeddedPostgres) -> None:
+    fill(audit)
+    with superuser(pg) as c:
+        c.execute("SET session_replication_role = replica")
+        c.execute("DELETE FROM audit_log")
+    audit._head_file.unlink()
+    fill(audit, 2)
+    assert audit.verify().problem == "head_record_missing"

@@ -92,6 +92,7 @@ def db(migrated: Database, pg: EmbeddedPostgres) -> Database:
     with superuser(pg) as c:
         c.execute("SET session_replication_role = replica")
         c.execute("TRUNCATE audit_log, sessions, users")
+        c.execute("ALTER SEQUENCE audit_log_seq RESTART")
     return migrated
 
 

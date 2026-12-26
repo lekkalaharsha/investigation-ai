@@ -12,7 +12,7 @@ Format per entry:
 ## 2026-12-26 — M0 Foundation
 - Changed: embedded PostgreSQL 16.16 manager, config loader, allow-list logger, outbound block, accounts/roles/lockout/idle lock, hash-chained audit log, desktop window, setup/login/lock/admin screens in Tamil + English, `doctor` checks for BitLocker and WebView2.
 - Order: M0.1, .4, .8, .7, .2, .6, .5, .3 (later ones needed the earlier ones).
-- Tests: TESTCOUNT. `make lint` and `make bench-oracle` pass.
+- Tests: 191 passed, 0 skipped (full run). `make lint` and `make bench-oracle` pass.
 - FR covered: 1.1–1.4, 13.1–13.3, 14.1–14.3 (M0 share), NFR-Sec.
 - Found in the real window, not by unit tests: SmartScreen inside WebView2 contacted Microsoft (3 of 5 runs). Now switched off before the first page loads; 0 of 6 runs since, and `test_window.py` watches for it.
 - Review (two fresh reviewers): 5 important findings, all fixed with tests — slow recovery left PostgreSQL running, a deleted audit head file hid a cut, a power cut could look like tampering, the lock screen failed open, Internet Explorer fallback without WebView2.

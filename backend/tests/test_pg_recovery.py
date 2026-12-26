@@ -12,6 +12,7 @@ import psutil
 import psycopg
 import pytest
 from conftest import prepared_cluster
+from running_app import kill_all
 
 from app.config import pg_bin_dir
 from app.pg.manager import EmbeddedPostgres, PostgresError
@@ -58,8 +59,7 @@ def test_recovers_after_postgres_itself_is_killed(root: Path) -> None:
     with connect(a) as c:
         c.execute("CREATE TABLE keep_crash AS SELECT 2 AS n")
     proc = psutil.Process(a.pid)
-    for p in [proc, *proc.children(recursive=True)]:
-        p.kill()
+    kill_all([proc, *proc.children(recursive=True)])
     psutil.wait_procs([proc], timeout=10)
     b = EmbeddedPostgres(root, pg_bin_dir())
     b.start()
@@ -81,9 +81,8 @@ def test_reopens_after_the_app_is_killed_and_postgres_left_running(root: Path) -
         time.sleep(0.2)
     left_over = int(flag.read_text())
     # sys.executable in a venv is a launcher, so the real interpreter is its child
-    for p in [*psutil.Process(app.pid).children(recursive=True), psutil.Process(app.pid)]:
-        if p.is_running() and p.name().lower().startswith("python"):
-            p.kill()
+    me = psutil.Process(app.pid)
+    kill_all([*me.children(recursive=True), me], only="python")
     app.wait(10)
     assert psutil.pid_exists(left_over)
 

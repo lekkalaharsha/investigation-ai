@@ -1,5 +1,6 @@
 """Starts the real app as its own process."""
 
+import contextlib
 import json
 import subprocess
 import sys
@@ -39,14 +40,19 @@ class RunningApp:
         """Like Task Manager's End task: no clean-up code runs."""
         self.ready_file.unlink()
         me = psutil.Process(self.process.pid)
-        for p in [*me.children(recursive=True), me]:
-            if p.is_running() and p.name().lower().startswith("python"):
-                p.kill()
+        kill_all([*me.children(recursive=True), me], only="python")
         self.process.wait(10)
 
     def close(self) -> int:
         self.ready_file.unlink(missing_ok=True)
         return self.process.wait(40)
+
+
+def kill_all(processes: list[psutil.Process], only: str = "") -> None:
+    for p in processes:
+        with contextlib.suppress(psutil.NoSuchProcess):  # some end by themselves once another is gone
+            if p.name().lower().startswith(only):
+                p.kill()
 
 
 def postgres_of(data: Path) -> list[psutil.Process]:
