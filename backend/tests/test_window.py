@@ -10,7 +10,7 @@ from pathlib import Path
 import psutil
 import pytest
 from conftest import prepared_cluster
-from running_app import postgres_of
+from running_app import kill_all, postgres_of
 
 from app.config import UI_DIR
 
@@ -71,4 +71,4 @@ def test_window_opens_stays_on_this_computer_and_closes_cleanly(tmp_path: Path) 
         assert alive == []
     finally:
         if app.poll() is None:
-            app.kill()
+            kill_all([*me.children(recursive=True), me, *postgres_of(data)])
