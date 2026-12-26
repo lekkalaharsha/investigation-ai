@@ -92,7 +92,9 @@ def _wait_headless(runtime: Runtime, ready_file: Path) -> None:
 
 
 def _switch_off_smartscreen() -> None:
-    """SmartScreen can contact Microsoft over its own connection, which browser arguments do not stop.
+    """SmartScreen sends what it checks to Microsoft, and browser arguments do not stop it.
+
+    This does not stop every connection of the shared WebView2: see tests/test_window.py.
 
     pywebview has no option for it. This runs before the first page loads; if it fails, no page loads.
     """

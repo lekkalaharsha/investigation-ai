@@ -122,6 +122,8 @@ main.split { padding: 28px; }
 .history ol { list-style: none; padding: 0; }
 .history li { display: flex; gap: 24px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 
+.case form.edit { width: min(100%, 520px); }
+
 /* The audit log is a hash chain, so it is drawn as one: each entry is linked to the one before it. */
 .chain { list-style: none; margin: 22px 0; padding: 0; }
 .chain li {

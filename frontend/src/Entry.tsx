@@ -27,13 +27,14 @@ function Cover({ title, lead, children }: { title: Bilingual; lead?: Bilingual; 
   );
 }
 
-export function Field(p: { label: Bilingual; name: string; type?: string; autoFocus?: boolean; autoComplete?: string }) {
+export function Field(p: { label: Bilingual; name: string; type?: string; autoFocus?: boolean; autoComplete?: string; value?: string }) {
   return (
     <label className="field">
       <T t={p.label} />
       <input
         name={p.name}
         type={p.type ?? "text"}
+        defaultValue={p.value}
         required
         autoFocus={p.autoFocus}
         autoComplete={p.autoComplete ?? "off"}

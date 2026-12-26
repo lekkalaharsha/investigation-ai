@@ -11,10 +11,16 @@ Format per entry:
 
 ## 2026-12-26 — M1 Cases, folder intake, evidence integrity
 - Changed: cases (create, edit, close, reopen, history), one hand-picked evidence folder per case, read-only scan with SHA-256, inventory, type correction, confirmation of a subset (stored as a queued job; M2 runs it).
-- Tests: 272 passed, 0 skipped (full run plus a fixed window-test race).
+- Tests: 282 passed, 0 skipped, plus 1 non-strict expected failure (the browser component check, see below). `make lint` and `make bench-oracle` pass.
 - FR covered: 2.1–2.3, 3.1–3.5 (parsing part in M2), 4.1, 4.2, 12.6 (exclusion from scans).
 - Beyond the plan: network folders and links are refused before anything touches them; cloud-only files are not opened, because Windows would download them; a changed file gets a new row and the first hash stays; the database hides other officers' cases (row-level security).
-- Known limitations: office files and PDFs are opened inside the app process, so a file built to crash the reader could close the app; two officers may pick the same folder without being told.
+- Commit security review (4 rounds), all fixed with tests: first hashes are kept per folder and never deleted; a file that cannot be read is "could not be checked", not unchanged; links are refused without being followed; every workbook part has one size limit, checked against its real unpacked size.
+- Known limitations:
+  - The window's browser component (Microsoft's shared WebView2) sometimes connects to Microsoft from its own main process: 1 of 8 watched runs. See the M0 correction below.
+  - Office files and PDFs are opened inside the app process, so a crafted file could use much memory or close the app. Plan: the M2 import worker reads files in a separate, memory-limited process.
+  - An XLSX with a single part over 100 MB unpacked is refused; save it as CSV.
+  - The folder is remembered by its path. If a pen drive gets another drive letter after files were confirmed, the case cannot be pointed at it (to fix in M2 by matching hashes).
+  - Two officers may pick the same folder without being told.
 
 ## 2026-12-26 — M0 Foundation
 - Changed: embedded PostgreSQL 16.16 manager, config loader, allow-list logger, outbound block, accounts/roles/lockout/idle lock, hash-chained audit log, desktop window, setup/login/lock/admin screens in Tamil + English, `doctor` checks for BitLocker and WebView2.
@@ -22,6 +28,7 @@ Format per entry:
 - Tests: 191 passed, 0 skipped (full run). `make lint` and `make bench-oracle` pass.
 - FR covered: 1.1–1.4, 13.1–13.3, 14.1–14.3 (M0 share), NFR-Sec.
 - Found in the real window, not by unit tests: WebView2 contacted a Microsoft address in 3 of 5 runs. SmartScreen is the likely cause, inferred from on/off runs (the host was never identified): with it switched off, 0 of 7 runs. The app now switches it off before the first page loads and refuses to load the page otherwise; `test_window.py` checks both.
+- **Correction (M1):** that conclusion was wrong. With SmartScreen off, a connection to a Microsoft address was seen again (main browser process, outside its own network log). `oneds.dll`, Microsoft's telemetry uploader, is loaded there, and none of the browser settings tried stops it loading. No setting is known to prevent the connection; the host and what is sent are not known. The app's own processes and PostgreSQL have made none. Fix: bundle a fixed-version WebView2 with the app and block it in the firewall (M9.5, needs a download and admin rights).
 - Review (two fresh reviewers): 5 important findings, all fixed with tests — slow recovery left PostgreSQL running, a deleted audit head file hid a cut, a power cut could look like tampering, the lock screen failed open, Internet Explorer fallback without WebView2.
 - Choices to confirm: lockout 15 min; password at least 10 characters; a new login ends the same user's other session; failed logins with unknown names are logged without the name.
 - Known limitations:

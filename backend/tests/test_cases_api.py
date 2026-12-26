@@ -372,3 +372,39 @@ def test_confirm_needs_files_of_this_case(client: TestClient, officer: Headers, 
     second = new_case(client, officer, crime_no="TN/CCW/0002/2026")
     foreign = files(client, officer, scanned)["bank_A.csv"]["id"]
     assert confirm(client, officer, second, [foreign]).json() == {"error": "file_not_found"}
+
+
+def test_reloading_the_screen_is_not_recorded_as_opening_the_case(
+    client: TestClient, officer: Headers, scanned: str, audit: AuditLog
+) -> None:
+    def opened() -> int:
+        return sum(e.action == "case_opened" for e in audit.of_case(scanned))
+
+    before = opened()
+    client.get(f"/api/cases/{scanned}?reload=true", headers=officer)
+    assert opened() == before + 1  # the first read in a session is always recorded
+    client.get(f"/api/cases/{scanned}?reload=true", headers=officer)
+    assert opened() == before + 1
+    client.get(f"/api/cases/{scanned}", headers=officer)
+    assert opened() == before + 2
+
+
+def test_a_wrong_folder_can_be_replaced_until_files_are_confirmed(
+    client: TestClient,
+    officer: Headers,
+    case_a: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case_id = new_case(client, officer)
+    huge = tmp_path / "huge"
+    huge.mkdir()
+    for n in range(20):
+        (huge / f"{n}.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(evidence, "MAX_FILES", 15)
+    assert assign(client, officer, case_id, huge).json() == {"error": "too_many_files"}
+    assert assign(client, officer, case_id, case_a).status_code == 200
+    details = client.get(f"/api/cases/{case_id}", headers=officer).json()
+    assert details["folder_fixed"] is False
+    confirm(client, officer, case_id, [files(client, officer, case_id)["notes.txt"]["id"]])
+    assert client.get(f"/api/cases/{case_id}", headers=officer).json()["folder_fixed"] is True

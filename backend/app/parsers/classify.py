@@ -19,7 +19,8 @@ from app.parsers.text import DELIMITERS, decode, encoding_of, split_rows, table_
 
 SAMPLE = 256 * 1024
 MAX_UNPACKED = 1024**3
-MAX_PART = 200 * 1024**2
+MAX_PART = 100 * 1024**2
+MAX_PARTS = 2000
 MAX_RATIO = 200  # real spreadsheets shrink 5 to 30 times
 MIN_TEXT_PER_PAGE = 20
 PDF_LOCK = threading.Lock()  # PDFium is not thread-safe
@@ -79,12 +80,19 @@ def zip_problem(f: IO[bytes], parts: list[zipfile.ZipInfo]) -> str | None:
     The limits apply to every part alike: the reader finds parts by its own rules, so a part's name or
     declared type proves nothing about how it will be read.
     """
-    if sum(p.file_size for p in parts) > MAX_UNPACKED or any(
-        p.file_size > MAX_PART
-        or (p.file_size > 1024**2 and p.file_size > MAX_RATIO * max(p.compress_size, 1))
-        for p in parts
+    packed = f.seek(0, 2)
+    if (
+        len(parts) > MAX_PARTS
+        or sum(p.file_size for p in parts) > MAX_UNPACKED
+        or any(
+            p.file_size > MAX_PART
+            or (p.file_size > 1024**2 and p.file_size > MAX_RATIO * max(p.compress_size, 1))
+            for p in parts
+        )
     ):
         return "too_large"
+    if sum(p.compress_size for p in parts) > packed:  # entries that share the same bytes
+        return "damaged_file"
     return None if all(_size_is_true(f, p) for p in parts) else "damaged_file"
 
 
@@ -99,9 +107,9 @@ def _size_is_true(f: IO[bytes], part: zipfile.ZipInfo) -> bool:
     f.seek(int.from_bytes(header[26:28], "little") + int.from_bytes(header[28:30], "little"), 1)
     unpack = zlib.decompressobj(-zlib.MAX_WBITS)
     left, total = part.compress_size, 0
-    while left and (chunk := f.read(min(65536, left))):
+    while left and not unpack.eof and (chunk := f.read(min(65536, left))):
         left -= len(chunk)
-        while True:
+        while not unpack.eof:
             out = unpack.decompress(chunk, 65536)
             total += len(out)
             chunk = unpack.unconsumed_tail
@@ -109,7 +117,7 @@ def _size_is_true(f: IO[bytes], part: zipfile.ZipInfo) -> bool:
                 return False
             if not out and not chunk:
                 break
-    return total == part.file_size
+    return unpack.eof and not left and not unpack.unused_data and total == part.file_size
 
 
 def _zip(f: IO[bytes]) -> Classified:

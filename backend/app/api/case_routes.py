@@ -56,8 +56,8 @@ def create_case(body: NewCase, who: Officer, cases: Cases) -> dict[str, str]:
 
 
 @router.get("/{case_id}")
-def open_case(case_id: UUID, who: Officer, cases: Cases) -> dict[str, Any]:
-    return cases.open_case(who, str(case_id))
+def open_case(case_id: UUID, who: Officer, cases: Cases, reload: bool = False) -> dict[str, Any]:
+    return cases.open_case(who, str(case_id), reload=reload)
 
 
 @router.patch("/{case_id}", status_code=204)

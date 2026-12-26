@@ -42,6 +42,7 @@ class CaseService:
         self._audit = audit
         self._app_folder = app_folder
         self._clock = clock
+        self._opened: set[tuple[str, str]] = set()  # (session, case) already recorded as opened
 
     # -- cases --------------------------------------------------------------------------------------
 
@@ -100,7 +101,7 @@ class CaseService:
             )
             return [dict(r) for r in rows.mappings()]
 
-    def open_case(self, who: Principal, case_id: str) -> dict[str, Any]:
+    def open_case(self, who: Principal, case_id: str, *, reload: bool = False) -> dict[str, Any]:
         with as_officer(self._engine, who.user_id) as c:
             case = self._get(c, case_id)
             job = (
@@ -114,9 +115,16 @@ class CaseService:
                 .mappings()
                 .first()
             )
-        self._audit.append("case_opened", user_id=who.user_id, case_id=case_id)
+            fixed = c.execute(
+                text("SELECT EXISTS (SELECT 1 FROM jobs WHERE case_id = CAST(:id AS uuid))"), {"id": case_id}
+            ).scalar_one()
+        # A screen refresh is not the officer opening the case. The first read in a session always counts.
+        if not reload or (who.session_id, case_id) not in self._opened:
+            self._audit.append("case_opened", user_id=who.user_id, case_id=case_id)
+            self._opened.add((who.session_id, case_id))
         shown = (*DETAILS, "status", "evidence_folder", "last_activity_at")
-        return {"id": case_id} | {k: case[k] for k in shown} | {"parse_job": dict(job) if job else None}
+        extra = {"parse_job": dict(job) if job else None, "folder_fixed": fixed}
+        return {"id": case_id} | {k: case[k] for k in shown} | extra
 
     def history(self, who: Principal, case_id: str) -> list[dict[str, Any]]:
         with as_officer(self._engine, who.user_id) as c:

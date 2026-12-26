@@ -16,6 +16,7 @@ type CaseRow = {
 type CaseDetails = CaseRow & {
   description: string;
   evidence_folder: string | null;
+  folder_fixed: boolean;
   parse_job: { id: string; status: string; files: number } | null;
 };
 export type EvidenceFile = {
@@ -129,14 +130,20 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
   const [files, setFiles] = useState<EvidenceFile[]>([]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [editing, setEditing] = useState(false);
   const failed = (e: unknown) => setError(codeOf(e));
 
   const loadFiles = useCallback(() => get<EvidenceFile[]>(`/cases/${id}/files`).then(setFiles, failed), [id]);
-  const load = useCallback(() => {
-    get<CaseDetails>(`/cases/${id}`).then(setDetails, failed);
-    return loadFiles();
-  }, [id, loadFiles]);
-  useEffect(() => void load(), [load]);
+  // A reload after an action must not be written to the audit log as the officer opening the case again.
+  const load = useCallback(
+    (reload = true) => {
+      get<CaseDetails>(`/cases/${id}${reload ? "?reload=true" : ""}`).then(setDetails, failed);
+      return loadFiles();
+    },
+    [id, loadFiles],
+  );
+  useEffect(() => void load(false), [load]);
   useEffect(() => {
     if (!scanning) return;
     const timer = setInterval(loadFiles, 1000);
@@ -166,22 +173,46 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
           </p>
           {details.description && <p>{details.description}</p>}
         </div>
-        <button
-          className="quiet"
-          onClick={() => post(`/cases/${id}/status`, { status: closed ? "open" : "closed" }).then(load, failed)}
-        >
-          <T t={closed ? ["வழக்கை மீண்டும் திற", "Reopen case"] : ["வழக்கை முடி", "Close case"]} />
-        </button>
+        <div className="row">
+          {!closed && !editing && (
+            <button className="quiet" onClick={() => setEditing(true)}>
+              <T t={["விவரங்களைத் திருத்து", "Edit details"]} />
+            </button>
+          )}
+          <button
+            className="quiet"
+            onClick={() => post(`/cases/${id}/status`, { status: closed ? "open" : "closed" }).then(() => load(), failed)}
+          >
+            <T t={closed ? ["வழக்கை மீண்டும் திற", "Reopen case"] : ["வழக்கை முடி", "Close case"]} />
+          </button>
+        </div>
       </div>
+      {editing && !closed && (
+        <EditCase
+          details={details}
+          done={() => {
+            setEditing(false);
+            load();
+          }}
+        />
+      )}
       <ErrorNote code={error} />
-      {details.evidence_folder === null ? (
-        <ChooseFolder busy={scanning || closed} choose={(path) => read(() => post(`/cases/${id}/folder`, { path }))} />
+      {details.evidence_folder === null || changing ? (
+        <ChooseFolder
+          busy={scanning || closed}
+          choose={(path) => {
+            setChanging(false);
+            read(() => post(`/cases/${id}/folder`, { path }));
+          }}
+          cancel={changing ? () => setChanging(false) : undefined}
+        />
       ) : (
         <Inventory
           details={details}
           files={files}
           scanning={scanning}
-          reload={load}
+          reload={() => void load()}
+          change={details.folder_fixed || closed ? undefined : () => setChanging(true)}
           rescan={() => read(() => post(`/cases/${id}/scan`))}
         />
       )}
@@ -190,7 +221,34 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
   );
 }
 
-function ChooseFolder({ busy, choose }: { busy: boolean; choose: (path: string) => void }) {
+function EditCase({ details, done }: { details: CaseDetails; done: () => void }) {
+  const f = useForm(async (v) => {
+    await patch(`/cases/${details.id}`, v);
+    done();
+  });
+  return (
+    <form className="edit" onSubmit={f.onSubmit}>
+      {DETAILS.map(([name, label, type]) => (
+        <Field key={name} label={label} name={name} type={type} value={details[name as "station"]} />
+      ))}
+      <label className="field">
+        <T t={["சுருக்கம்", "Description"]} />
+        <textarea name="description" rows={3} defaultValue={details.description} />
+      </label>
+      <ErrorNote code={f.error} />
+      <div className="row">
+        <button disabled={f.busy}>
+          <T t={["விவரங்களைச் சேமி", "Save details"]} />
+        </button>
+        <button type="button" className="quiet" onClick={done}>
+          <T t={["ரத்து", "Cancel"]} />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ChooseFolder({ busy, choose, cancel }: { busy: boolean; choose: (path: string) => void; cancel?: () => void }) {
   const [path, setPath] = useState("");
   const browse = () => window.pywebview?.api.pick_folder().then((p) => p && setPath(p));
   return (
@@ -225,6 +283,11 @@ function ChooseFolder({ busy, choose }: { busy: boolean; choose: (path: string) 
         <button disabled={busy}>
           <T t={busy ? ["கோப்புகள் படிக்கப்படுகின்றன", "Reading files"] : ["இந்தக் கோப்புறையைப் பயன்படுத்து", "Use this folder"]} />
         </button>
+        {cancel && (
+          <button type="button" className="quiet" onClick={cancel}>
+            <T t={["ரத்து", "Cancel"]} />
+          </button>
+        )}
       </form>
     </section>
   );
@@ -238,6 +301,7 @@ function Inventory(p: {
   scanning: boolean;
   reload: () => void;
   rescan: () => void;
+  change?: () => void;
 }) {
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
@@ -264,9 +328,16 @@ function Inventory(p: {
           </h2>
           <p className="path">{p.details.evidence_folder}</p>
         </div>
-        <button className="quiet" disabled={p.scanning || closed} onClick={p.rescan}>
-          <T t={p.scanning ? ["கோப்புகள் படிக்கப்படுகின்றன", "Reading files"] : ["கோப்புறையை மீண்டும் சரிபார்", "Check folder again"]} />
-        </button>
+        <div className="row">
+          {p.change && (
+            <button className="quiet" disabled={p.scanning} onClick={p.change}>
+              <T t={["கோப்புறையை மாற்று", "Change folder"]} />
+            </button>
+          )}
+          <button className="quiet" disabled={p.scanning || closed} onClick={p.rescan}>
+            <T t={p.scanning ? ["கோப்புகள் படிக்கப்படுகின்றன", "Reading files"] : ["கோப்புறையை மீண்டும் சரிபார்", "Check folder again"]} />
+          </button>
+        </div>
       </div>
       <ErrorNote code={error} />
       {changed && (

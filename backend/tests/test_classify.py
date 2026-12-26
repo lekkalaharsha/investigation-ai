@@ -156,3 +156,31 @@ def test_table_on_a_later_sheet_is_found() -> None:
         [["Bank of Test"], ["Date", "Narration", "Debit", "Credit", "Balance"], ["1", "x", "2", "", "3"]]
     )
     assert run(data)[:3] == ("xlsx", "bank", "ready")
+
+
+def test_a_workbook_that_makes_the_check_itself_slow_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("xl/workbook.xml", "<x/>")
+        for n in range(30):
+            z.writestr(f"{n}.bin", "x")
+    monkeypatch.setattr("app.parsers.classify.MAX_PARTS", 20)
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: pytest.fail("opened"))
+    assert run(b.getvalue()) == ("xlsx", "unknown", "unreadable", "too_large")
+
+
+def test_compressed_data_after_the_end_of_a_part_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every entry could carry megabytes that are read and never used."""
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", "<x/>")
+    data = bytearray(b.getvalue())
+    local, central = data.index(b"PK\x03\x04"), data.index(b"PK\x01\x02")
+    size = int.from_bytes(data[central + 20 : central + 24], "little")
+    for at in (local + 18, central + 20):
+        data[at : at + 4] = (size + 1000).to_bytes(4, "little")
+    data[central:central] = bytes(1000)
+    end = data.index(b"PK\x05\x06")
+    data[end + 16 : end + 20] = (central + 1000).to_bytes(4, "little")
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: pytest.fail("opened"))
+    assert run(bytes(data)) == ("xlsx", "unknown", "unreadable", "damaged_file")
