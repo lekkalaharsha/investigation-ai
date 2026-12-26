@@ -59,6 +59,8 @@ def test_window_opens_stays_on_this_computer_and_closes_cleanly(tmp_path: Path) 
                 ready_at = time.monotonic()
             time.sleep(0.05)
         assert outside == set()
+        # Outside calls are rare and late, so not seeing one proves little; the switch itself is checked too.
+        assert "smartscreen_off" in log.read_text(encoding="utf-8")
         assert "msedgewebview2.exe" in family.values()
         everything = [me, *me.children(recursive=True), *postgres_of(data)]
         window = find_window(set(family))

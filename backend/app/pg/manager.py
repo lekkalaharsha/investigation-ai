@@ -196,7 +196,7 @@ class EmbeddedPostgres:
                 return True
             if time.monotonic() > deadline:
                 raise PostgresError(
-                    "the database is still recovering; wait a few minutes and open the app again"
+                    "the database is taking very long to recover; open the app again to continue"
                 )
             time.sleep(0.5)
         return False

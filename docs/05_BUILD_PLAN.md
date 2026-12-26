@@ -78,8 +78,8 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [ ] **M9.2 Model documentation** (`docs/MODEL_CARD.md`): base model, version, licence, config, prompts/tools added, languages, intended use, limitations, **minimum hardware**. *FR-15.2, 15.10, 15.12*
 - [ ] **M9.3 Performance + soak**: 100k CDR parse, query latency, 8-hour idle/lock test, restart-resume.
 - [ ] **M9.4 Security pass**: loopback-only listeners, no outbound, no-data-in-logs, authz on every route, SQL parameterisation, path traversal in folder/outputs, zip/docx template injection (templates are untrusted files).
-- [ ] **M9.5 Installer** (PyInstaller + bundled PG + llama-server + model release): offline install, first-run wizard (create Admin), firewall outbound-block rule, uninstall keeps case DB unless asked. From M0: the first-run wizard warns when BitLocker is off (*NFR-Sec*; until then only `doctor` checks) and checks for the WebView2 runtime.
-- [ ] **M9.6 Docs**: IO manual (Tamil + English), Admin guide, deployment guide, known limitations.
+- [ ] **M9.5 Installer** (PyInstaller + bundled PG + llama-server + model release): offline install, first-run wizard (create Admin), firewall outbound-block rule, uninstall keeps case DB unless asked. From M0: the first-run wizard warns when BitLocker is off (*NFR-Sec*; until then only `doctor` checks) and checks for the WebView2 runtime. The firewall rule cannot cover the shared WebView2; consider bundling a fixed WebView2 runtime (pywebview `WEBVIEW2_RUNTIME_PATH`) and blocking that copy.
+- [ ] **M9.6 Docs**: IO manual (Tamil + English), Admin guide, deployment guide, known limitations. From M0: test and document recovery of the database after a forced Windows password reset (`secrets.bin`, DPAPI).
 - [ ] **M9.7 Final audit**: every FR → test/evidence in matrix; run `requirements-auditor`; fix gaps.
 
 ## Critical path if time is short (build in this order; each step is shippable)

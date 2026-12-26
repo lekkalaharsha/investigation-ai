@@ -2,8 +2,8 @@
 
 It covers Python sockets, DNS lookups and asyncio. It cannot see native code (libpq, WebView2) or child
 processes. Those are covered by loopback-only settings, by the browser arguments and SmartScreen switch in
-desktop.py, by the checks of real processes in tests/test_desktop.py and tests/test_window.py, and by the
-optional firewall rule.
+desktop.py, and by the checks of real processes in tests/test_desktop.py and tests/test_window.py. The
+optional firewall rule covers our own programs, not WebView2, which is shared with other apps.
 """
 
 import ipaddress

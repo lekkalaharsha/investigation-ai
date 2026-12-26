@@ -92,7 +92,7 @@ def _wait_headless(runtime: Runtime, ready_file: Path) -> None:
 
 
 def _switch_off_smartscreen() -> None:
-    """SmartScreen reports to Microsoft over its own connection, which browser arguments do not stop.
+    """SmartScreen can contact Microsoft over its own connection, which browser arguments do not stop.
 
     pywebview has no option for it. This runs before the first page loads; if it fails, no page loads.
     """
@@ -103,7 +103,11 @@ def _switch_off_smartscreen() -> None:
 
     def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
         if args.IsSuccess:
-            sender.CoreWebView2.Settings.IsReputationCheckingRequired = False
+            settings = sender.CoreWebView2.Settings
+            settings.IsReputationCheckingRequired = False
+            if settings.IsReputationCheckingRequired:
+                raise WindowError("SmartScreen could not be switched off")
+            log.info("smartscreen_off")
         original(self, sender, args)
 
     edge.on_webview_ready = on_webview_ready
