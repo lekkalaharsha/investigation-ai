@@ -1,8 +1,8 @@
 .env
-data/
-models/
+/data/
+/models/
 *.gguf
-outputs/
+/outputs/
 __pycache__/
 *.pyc
 .venv/
@@ -13,7 +13,7 @@ build/
 .pytest_cache/
 .ruff_cache/
 *.log
-!data/.gitkeep
+!/data/.gitkeep
 vendor/
 *.egg-info/
 .coverage

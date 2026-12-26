@@ -1,0 +1,118 @@
+"""M0.3, M0.5 - the built UI in the Edge that ships with Windows (the same engine as the app window)."""
+
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from conftest import ADMIN, OFFICER, prepared_cluster
+from playwright.sync_api import Page, expect, sync_playwright
+from running_app import RunningApp
+
+from app.config import UI_DIR
+
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.skipif(not (UI_DIR / "index.html").exists(), reason="run `make ui` first"),
+]
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunningApp]:
+    running = RunningApp(prepared_cluster(tmp_path_factory.mktemp("ui")))
+    yield running
+    running.close()
+
+
+@pytest.fixture(scope="module")
+def page(app: RunningApp) -> Iterator[Page]:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge")
+        page = browser.new_page(viewport={"width": 1280, "height": 820})
+        page.set_default_timeout(8000)
+        yield page
+        browser.close()
+
+
+def button(page: Page, english: str) -> None:
+    page.get_by_role("button", name=re.compile(re.escape(english) + "$")).click()
+
+
+def fill(page: Page, **values: str) -> None:
+    for name, value in values.items():
+        page.locator(f"input[name={name}]:visible").fill(value)
+
+
+def shot(page: Page, name: str) -> None:
+    """Set UI_SHOTS to a folder to keep pictures for a visual check."""
+    if folder := os.environ.get("UI_SHOTS"):
+        page.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def log_in(page: Page, who: tuple[str, str]) -> None:
+    expect(page.get_by_role("heading", name="Log in")).to_be_visible()
+    fill(page, username=who[0], password=who[1])
+    button(page, "Log in")
+    expect(page.get_by_role("button", name=re.compile("Log out$"))).to_be_visible()
+
+
+def test_first_run_to_officer_login(app: RunningApp, page: Page, tmp_path: Path) -> None:
+    requests: list[str] = []
+    problems: list[str] = []
+    page.on("request", lambda r: requests.append(r.url))
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    token = app.http.headers["Authorization"].removeprefix("Bearer ")
+    page.goto(f"http://127.0.0.1:{app.port}/#{token}")
+
+    expect(page.get_by_role("heading", name="Create the first admin")).to_be_visible()
+    shot(page, "setup")
+    assert token not in page.url
+    fill(page, username=ADMIN[0], password=ADMIN[1], again=ADMIN[1])
+    button(page, "Create admin")
+
+    log_in(page, ADMIN)
+    fill(page, username=OFFICER[0], password=OFFICER[1])
+    button(page, "Add user")
+    expect(page.get_by_text(f"Added {OFFICER[0]}.")).to_be_visible()
+    shot(page, "users")
+
+    button(page, "Audit log")
+    button(page, "Check the log")
+    expect(page.get_by_text("entries are intact")).to_be_visible()
+    shot(page, "audit")
+    with page.expect_download() as d:
+        button(page, "Export as CSV")
+    d.value.save_as(tmp_path / "audit.csv")
+    assert "user_created" in (tmp_path / "audit.csv").read_text(encoding="utf-8")
+
+    button(page, "Log out")
+    log_in(page, OFFICER)
+    expect(page.get_by_text("Investigating Officer")).to_be_visible()
+    expect(page.get_by_role("button", name="Audit log")).to_have_count(0)
+    assert problems == []
+    assert requests
+    assert {re.match(r"\w+:(//[^/]+)?", u).group() for u in requests} <= {  # type: ignore[union-attr]
+        f"http://127.0.0.1:{app.port}", "data:", "blob:http://127.0.0.1:" + str(app.port), "blob:"
+    }  # fmt: skip
+
+
+def test_lock_screen_hides_the_page_until_the_password_is_right(page: Page) -> None:
+    button(page, "Lock screen")
+    expect(page.get_by_role("heading", name="Screen locked")).to_be_visible()
+    expect(page.get_by_role("heading", name="Cases")).to_be_hidden()
+    shot(page, "lock")
+    fill(page, password="wrong password")
+    button(page, "Unlock")
+    expect(page.get_by_role("alert")).to_contain_text("The username or password is wrong.")
+    fill(page, password=OFFICER[1])
+    button(page, "Unlock")
+    expect(page.get_by_role("heading", name="Cases")).to_be_visible()
+
+
+def test_reload_keeps_the_app_usable(page: Page) -> None:
+    page.reload()
+    expect(page.get_by_role("heading", name="Log in")).to_be_visible()
+    log_in(page, OFFICER)
+    expect(page.get_by_role("heading", name="Cases")).to_be_visible()

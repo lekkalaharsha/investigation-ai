@@ -56,6 +56,30 @@ def ram_gb() -> float | None:
     return None
 
 
+def powershell(script: str) -> str:
+    return run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])[1]
+
+
+def bitlocker() -> tuple[str, str]:
+    """NFR-Sec: encryption at rest. The shell property can be read without administrator rights."""
+    drive = os.environ.get("LOCALAPPDATA", "C:")[:2]
+    value = powershell(
+        f"(New-Object -ComObject Shell.Application).NameSpace('{drive}').Self"
+        ".ExtendedProperty('System.Volume.BitLockerProtection')"
+    )
+    if value in ("1", "3", "5"):  # on, encrypting, suspended with data encrypted
+        return ("PASS" if value == "1" else "WARN"), f"{drive} " + {"1": "on", "3": "encrypting", "5": "suspended"}[value]
+    return "WARN", f"{drive} is not protected - case data would be stored unencrypted"
+
+
+def webview2() -> str:
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    return powershell(
+        f"foreach($r in 'HKLM:\\SOFTWARE\\WOW6432Node\\{key}','HKLM:\\SOFTWARE\\{key}','HKCU:\\SOFTWARE\\{key}')"
+        "{$v=(Get-ItemProperty $r -ErrorAction SilentlyContinue).pv; if($v){$v;break}}"
+    )
+
+
 def main() -> int:
     e = env()
     add("PASS" if sys.version_info >= (3, 11) else "FAIL", "python >= 3.11", platform.python_version())
@@ -66,7 +90,7 @@ def main() -> int:
     add("PASS" if free >= 50 else "WARN", "free disk >= 50 GB", f"{free:.0f} GB")
     rc, out = run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
     add("PASS" if rc == 0 else "WARN", "NVIDIA GPU (optional)", out if rc == 0 else "none - CPU tier (3-4B model)")
-    pg = e.get("PG_BIN_DIR", "")
+    pg = e.get("PG_BIN_DIR", "") or str(ROOT / "vendor" / "pgsql" / "bin")
     pgctl = Path(pg) / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl") if pg else None
     add("PASS" if pgctl and pgctl.exists() else "WARN", "PostgreSQL 16 binaries (PG_BIN_DIR)", pg or "not set")
     ls = e.get("LLAMA_SERVER", "")
@@ -75,6 +99,13 @@ def main() -> int:
     add("PASS" if (rel / "model.gguf").exists() else "WARN", "model release (model.gguf + MANIFEST.json)", str(rel))
     syn = ROOT / "data/synthetic/gold_qa.jsonl"
     add("PASS" if syn.exists() else "WARN", "synthetic data generated", str(syn) if syn.exists() else "run `make data`")
+    if sys.platform == "win32":
+        status, detail = bitlocker()
+        add(status, "disk encryption (BitLocker)", detail)
+        version = webview2()
+        add("PASS" if version else "FAIL", "WebView2 runtime (app window)", version or "missing")
+    ui = ROOT / "frontend/dist/index.html"
+    add("PASS" if ui.exists() else "WARN", "UI built", "" if ui.exists() else "run `make ui`")
     host = e.get("BIND_HOST", "127.0.0.1")
     add("PASS" if host == "127.0.0.1" else "FAIL", "BIND_HOST is loopback", host)
     for mod in ("pdfplumber", "openpyxl"):

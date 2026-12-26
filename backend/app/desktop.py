@@ -1,0 +1,149 @@
+"""The desktop app: `python -m app.desktop`. Opens the window and runs until it is closed."""
+
+import argparse
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from app.config import RESOURCE_ROOT, ConfigError, default_data_root
+from app.logging_setup import get_logger
+from app.pg.lock import AlreadyRunningError
+from app.runtime import Runtime
+
+log = get_logger()
+
+EXIT_FAILED, EXIT_ALREADY_RUNNING = 1, 3
+DEV_UI = "http://127.0.0.1:5173"
+
+# WebView2 is Microsoft Edge: switch off its own background traffic and make every other host unresolvable.
+_BROWSER_ARGS = " ".join(
+    [
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-domain-reliability",
+        "--disable-sync",
+        "--no-pings",
+        '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"',
+    ]
+)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="InvestigationAI")
+    parser.add_argument("--data-dir", type=Path, help="default: %%LOCALAPPDATA%%\\InvestigationAI")
+    parser.add_argument("--dev", action="store_true", help="serve the UI from Vite with live reload")
+    parser.add_argument(
+        "--headless",
+        type=Path,
+        metavar="READY_FILE",
+        help="no window (tests, evaluation): write the address to this file and stop when it is deleted",
+    )
+    args = parser.parse_args(argv)
+    try:
+        runtime = Runtime(args.data_dir or default_data_root())
+        runtime.start()
+    except AlreadyRunningError:
+        _tell(
+            "InvestigationAI is already open.\nInvestigationAI ஏற்கனவே திறந்துள்ளது.", quiet=bool(args.headless)
+        )
+        return EXIT_ALREADY_RUNNING
+    except Exception as e:
+        # Our own messages are safe to show; anything else is reduced to its type.
+        reason = (
+            str(e)
+            if type(e).__module__.startswith("app.") or isinstance(e, ConfigError)
+            else type(e).__name__
+        )
+        _tell(
+            f"InvestigationAI could not start.\nInvestigationAI தொடங்க முடியவில்லை.\n\n{reason}",
+            quiet=bool(args.headless),
+        )
+        return EXIT_FAILED
+    try:
+        if args.headless:
+            _wait_headless(runtime, args.headless)
+        else:
+            _show_window(runtime, dev=args.dev, storage=(args.data_dir or default_data_root()) / "webview")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        runtime.stop()
+    return 0
+
+
+def _wait_headless(runtime: Runtime, ready_file: Path) -> None:
+    tmp = ready_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"port": runtime.port, "launch_token": runtime.launch_token}), encoding="ascii")
+    tmp.replace(ready_file)
+    while ready_file.exists():
+        time.sleep(0.1)
+
+
+def _switch_off_smartscreen() -> None:
+    """SmartScreen reports to Microsoft over its own connection, which browser arguments do not stop.
+
+    pywebview has no option for it. This runs before the first page loads; if it fails, no page loads.
+    """
+    from webview.platforms.edgechromium import EdgeChrome
+
+    original = EdgeChrome.on_webview_ready
+
+    def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
+        if args.IsSuccess:
+            sender.CoreWebView2.Settings.IsReputationCheckingRequired = False
+        original(self, sender, args)
+
+    EdgeChrome.on_webview_ready = on_webview_ready
+
+
+def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _BROWSER_ARGS
+    import webview
+
+    vite = None
+    if dev:
+        npm = "npm.cmd" if sys.platform == "win32" else "npm"
+        vite = subprocess.Popen(  # noqa: S603 - fixed command, developer machine only
+            [npm, "run", "dev"],
+            cwd=RESOURCE_ROOT / "frontend",
+            env={**os.environ, "IAI_BACKEND": runtime.origin},
+        )
+        time.sleep(3)
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True  # audit export
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+        # The part after # stays in the window; it is never sent with a request.
+        window = webview.create_window(
+            "InvestigationAI",
+            f"{DEV_UI if dev else runtime.origin}/#{runtime.launch_token}",
+            width=1280,
+            height=820,
+            min_size=(960, 640),
+            text_select=True,
+        )
+        window.events.loaded += lambda: log.info("window_loaded")
+        _switch_off_smartscreen()
+        webview.start(gui="edgechromium", private_mode=True, storage_path=str(storage), debug=dev)
+    finally:
+        if vite:
+            subprocess.run(  # noqa: S603 - npm starts node as a child, so end the whole tree we started
+                ["taskkill", "/T", "/F", "/PID", str(vite.pid)],  # noqa: S607
+                check=False,
+                capture_output=True,
+            )
+
+
+def _tell(message: str, *, quiet: bool) -> None:
+    if quiet or sys.platform != "win32":
+        print(message.encode("ascii", "replace").decode(), file=sys.stderr)
+    else:
+        ctypes.windll.user32.MessageBoxW(None, message, "InvestigationAI", 0x40)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

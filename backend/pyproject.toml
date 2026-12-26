@@ -50,6 +50,8 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 addopts = "-q --strict-markers -n 6 --dist loadfile"   # each file has its own PostgreSQL
 markers = ["llm: needs llama-server + model (excluded by default)", "slow: long-running",
            "e2e: drives the built UI in the installed Edge browser"]

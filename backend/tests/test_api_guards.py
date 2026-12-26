@@ -11,6 +11,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.api.security import PUBLIC_ROUTES, RequireRole
+from app.services.audit import AuditLog
 
 Headers = dict[str, str]
 CASE = "/api/cases/3f2b8c1e-5a54-4d0e-9f43-0a1b2c3d4e5f"
@@ -160,10 +161,20 @@ def test_admin_can_view_verify_and_export_the_audit_log(client: TestClient, admi
     r = client.get("/api/admin/audit/export", headers=admin)
     assert r.headers["content-type"].startswith("text/csv")
     rows = list(csv.DictReader(io.StringIO(r.text)))
-    assert [x["action"] for x in rows] == ["admin_created", "login_ok"]
+    # the export itself is logged first (FR-13.1), so it is also part of the file
+    assert [x["action"] for x in rows] == ["admin_created", "login_ok", "audit_exported"]
     assert all(len(x["hash"]) == 64 for x in rows)
-    # the export itself is logged (FR-13.1)
-    assert client.get("/api/admin/audit", headers=admin).json()[0]["action"] == "audit_exported"
+
+
+def test_no_export_leaves_without_an_audit_entry(
+    client: TestClient, admin: Headers, audit: AuditLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*a: object, **k: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(audit, "append", broken)
+    r = client.get("/api/admin/audit/export", headers=admin)
+    assert (r.status_code, r.json()) == (500, {"error": "internal_error"})
 
 
 def test_new_user_input_is_checked(client: TestClient, admin: Headers) -> None:

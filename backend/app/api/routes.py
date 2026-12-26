@@ -136,6 +136,8 @@ def audit_verify(who: Admin, audit: Audit) -> dict[str, Any]:
 
 @router.get("/admin/audit/export")
 def audit_export(who: Admin, audit: Audit) -> Response:
+    # Logged before the first byte leaves: a cancelled download must not go unrecorded.
+    audit.append("audit_exported", user_id=who.user_id)
     entries = audit.oldest_first()
 
     def lines() -> Iterator[str]:
@@ -150,7 +152,6 @@ def audit_export(who: Admin, audit: Audit) -> Response:
             yield buffer.getvalue()
             buffer.seek(0)
             buffer.truncate()
-        audit.append("audit_exported", user_id=who.user_id)
 
     return StreamingResponse(
         lines(),

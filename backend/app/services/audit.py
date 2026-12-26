@@ -85,8 +85,8 @@ class AuditLog:
                 c.execute(
                     text(
                         "INSERT INTO audit_log VALUES (:seq, :ts, CAST(:user_id AS uuid), :computer_name,"
-                        " :action, CAST(:case_id AS uuid), :source_ref, CAST(:payload AS jsonb), :model_release_id,"
-                        " :prev_hash, :hash)"
+                        " :action, CAST(:case_id AS uuid), :source_ref, CAST(:payload AS jsonb),"
+                        " :model_release_id, :prev_hash, :hash)"
                     ),
                     {**record.__dict__, "payload": json.dumps(payload)},
                 )
@@ -128,7 +128,7 @@ class AuditLog:
             return VerifyResult(False, rows, "head_record_missing")
         return VerifyResult(True, rows)
 
-    # The chain alone cannot show that its last entries were cut off, so the newest hash is also kept in a file.
+    # The chain cannot show that its last entries were cut off, so the newest hash is also kept in a file.
 
     def _read_head(self) -> str | None:
         try:
