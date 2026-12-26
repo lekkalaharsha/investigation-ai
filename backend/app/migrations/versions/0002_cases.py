@@ -29,6 +29,7 @@ CREATE UNIQUE INDEX cases_crime_no_key ON cases (owner_id, lower(crime_no));
 CREATE TABLE files (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     case_id uuid NOT NULL REFERENCES cases (id),
+    folder text NOT NULL,
     rel_path text NOT NULL,
     size bigint NOT NULL,
     mtime timestamptz NOT NULL,
@@ -42,15 +43,16 @@ CREATE TABLE files (
     status text NOT NULL CHECK (status IN
         ('ready', 'needs_ocr', 'unsupported', 'unreadable', 'queued', 'parsed', 'failed')),
     status_reason text,
-    integrity text NOT NULL DEFAULT 'ok' CHECK (integrity IN
-        ('ok', 'changed', 'missing', 'unverified', 'other_folder')),
+    integrity text NOT NULL DEFAULT 'ok' CHECK (integrity IN ('ok', 'changed', 'missing', 'unverified')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON COLUMN files.sha256 IS 'Raw bytes at first read (FR-4.1). A changed file gets a new row.';
 COMMENT ON COLUMN files.integrity IS
-    'changed, other_folder: old records that are kept; missing, unverified: could not be compared at the last check';
-CREATE UNIQUE INDEX files_current_key ON files (case_id, rel_path) WHERE integrity NOT IN ('changed', 'other_folder');
+    'changed: an earlier record that is kept; missing, unverified: could not be compared at the last check';
+COMMENT ON COLUMN files.folder IS
+    'The evidence folder the file was read from. Records of an earlier folder are kept for going back to it.';
+CREATE UNIQUE INDEX files_current_key ON files (case_id, folder, rel_path) WHERE integrity <> 'changed';
 
 CREATE TABLE jobs (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

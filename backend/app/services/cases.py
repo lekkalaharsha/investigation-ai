@@ -94,7 +94,7 @@ class CaseService:
             rows = c.execute(
                 text(
                     "SELECT id::text, crime_no, incident_date, station, district, status, last_activity_at,"
-                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND integrity NOT IN ('changed', 'other_folder'))"
+                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND f.folder = cases.evidence_folder AND integrity <> 'changed')"
                     " AS files FROM cases ORDER BY last_activity_at DESC, crime_no"
                 )
             )
@@ -178,16 +178,15 @@ class CaseService:
             if any(overlaps(folder, Path(o)) for o in others):
                 raise AppError(409, "folder_in_use")
             same = case["evidence_folder"] == str(folder)
-            if case["evidence_folder"] and not same:
-                if c.execute(
+            if (
+                case["evidence_folder"]
+                and not same
+                and c.execute(
                     text("SELECT EXISTS (SELECT 1 FROM jobs WHERE case_id = CAST(:id AS uuid))"),
                     {"id": case_id},
-                ).scalar_one():
-                    raise AppError(409, "folder_fixed")
-                c.execute(
-                    text("UPDATE files SET integrity = 'other_folder' WHERE case_id = CAST(:id AS uuid)"),
-                    {"id": case_id},
-                )
+                ).scalar_one()
+            ):
+                raise AppError(409, "folder_fixed")
             if not same:
                 c.execute(
                     text("UPDATE cases SET evidence_folder = :f WHERE id = CAST(:id AS uuid)"),
@@ -216,23 +215,28 @@ class CaseService:
             if problem:
                 raise AppError(409, problem)
             self._audit.append("scan_started", user_id=who.user_id, case_id=case_id)
+        folder: str = case["evidence_folder"]
         seen: list[str] = []
         changed = 0
-        for found in scan_folder(Path(case["evidence_folder"]), exclude=[self._app_folder]):
+        for found in scan_folder(Path(folder), exclude=[self._app_folder]):
             # One transaction per file, so the officer sees progress and nothing is lost on a crash.
             with as_officer(self._engine, who.user_id) as c:
-                changed += self._record(c, who, case_id, found)
+                changed += self._record(c, who, case_id, folder, found)
             seen.append(found.rel_path)
         with self._change(who, case_id) as (c, _):
             c.execute(
                 text(
                     "UPDATE files SET integrity = 'missing', last_checked_at = :n, updated_at = now()"
-                    " WHERE case_id = CAST(:id AS uuid) AND integrity IN ('ok', 'unverified') AND rel_path <> ALL(:seen)"
+                    " WHERE case_id = CAST(:id AS uuid) AND folder = :folder AND rel_path <> ALL(:seen)"
+                    " AND integrity IN ('ok', 'unverified')"
                 ),
-                {"id": case_id, "seen": seen, "n": self._clock()},
+                {"id": case_id, "folder": folder, "seen": seen, "n": self._clock()},
             )
             rows = c.execute(
-                text("SELECT status, integrity FROM files WHERE case_id = CAST(:id AS uuid)"), {"id": case_id}
+                text(
+                    "SELECT status, integrity FROM files WHERE case_id = CAST(:id AS uuid) AND folder = :folder"
+                ),
+                {"id": case_id, "folder": folder},
             ).all()
             present = Counter(r.status for r in rows if r.integrity == "ok")
             summary = {
@@ -248,14 +252,14 @@ class CaseService:
             self._audit.append("scan_done", user_id=who.user_id, case_id=case_id, payload=summary)
         return summary
 
-    def _record(self, c: Connection, who: Principal, case_id: str, f: Found) -> bool:
+    def _record(self, c: Connection, who: Principal, case_id: str, folder: str, f: Found) -> bool:
         """Store a file, or compare it with what was recorded at first read. True if its content changed."""
         old = c.execute(
             text(
                 "SELECT id::text, sha256 FROM files WHERE case_id = CAST(:id AS uuid) AND rel_path = :p"
-                " AND integrity NOT IN ('changed', 'other_folder')"
+                " AND folder = :folder AND integrity <> 'changed'"
             ),
-            {"id": case_id, "p": f.rel_path},
+            {"id": case_id, "folder": folder, "p": f.rel_path},
         ).first()
         now = self._clock()
         if old and (old.sha256 == f.sha256 or f.sha256 is None):
@@ -278,26 +282,26 @@ class CaseService:
                 )
         c.execute(
             text(
-                "INSERT INTO files (case_id, rel_path, size, mtime, sha256, first_read_at, last_checked_at, kind,"
-                " detected_type, record_type, status, status_reason) VALUES (CAST(:id AS uuid), :rel_path, :size,"
+                "INSERT INTO files (case_id, folder, rel_path, size, mtime, sha256, first_read_at, last_checked_at, kind,"
+                " detected_type, record_type, status, status_reason) VALUES (CAST(:id AS uuid), :folder, :rel_path, :size,"
                 " :mtime, :sha256, :now, :now, :kind, CAST(:record_type AS record_type),"
                 " CAST(:record_type AS record_type), :status, :reason)"
             ),
-            f.__dict__ | {"id": case_id, "now": now},
+            f.__dict__ | {"id": case_id, "folder": folder, "now": now},
         )
         return bool(old and old.sha256)
 
     def files(self, who: Principal, case_id: str) -> list[dict[str, Any]]:
         with as_officer(self._engine, who.user_id) as c:
-            self._get(c, case_id)
+            folder = self._get(c, case_id)["evidence_folder"]
             rows = c.execute(
                 text(
                     "SELECT id::text, rel_path, size, mtime, sha256, first_read_at, last_checked_at, kind,"
                     " detected_type::text, record_type::text, type_corrected_by IS NOT NULL AS type_corrected,"
                     " status, status_reason, integrity FROM files WHERE case_id = CAST(:id AS uuid)"
-                    " AND integrity <> 'other_folder' ORDER BY rel_path, first_read_at"
+                    " AND folder = :folder ORDER BY rel_path, first_read_at"
                 ),
-                {"id": case_id},
+                {"id": case_id, "folder": folder},
             )
             files = [dict(r) for r in rows.mappings()]
         # The shortest name counts as the original of identical files, so "x.csv" wins over "x copy.csv".
@@ -311,13 +315,13 @@ class CaseService:
         return files
 
     def correct_type(self, who: Principal, case_id: str, file_id: str, record_type: str) -> None:
-        with self._change(who, case_id) as (c, _):
+        with self._change(who, case_id) as (c, case):
             f = c.execute(
                 text(
                     "SELECT status, record_type::text FROM files WHERE id = CAST(:f AS uuid)"
-                    " AND case_id = CAST(:id AS uuid) FOR UPDATE"
+                    " AND case_id = CAST(:id AS uuid) AND folder = :folder FOR UPDATE"
                 ),
-                {"f": file_id, "id": case_id},
+                {"f": file_id, "id": case_id, "folder": case["evidence_folder"]},
             ).first()
             if f is None:
                 raise AppError(404, "file_not_found")
@@ -343,13 +347,13 @@ class CaseService:
         ids = sorted(set(file_ids))
         if not ids:
             raise AppError(422, "nothing_selected")
-        with self._change(who, case_id) as (c, _):
+        with self._change(who, case_id) as (c, case):
             rows = c.execute(
                 text(
                     "SELECT status, integrity, sha256 FROM files WHERE case_id = CAST(:id AS uuid)"
-                    " AND id = ANY(CAST(:f AS uuid[])) FOR UPDATE"
+                    " AND folder = :folder AND id = ANY(CAST(:f AS uuid[])) FOR UPDATE"
                 ),
-                {"id": case_id, "f": ids},
+                {"id": case_id, "folder": case["evidence_folder"], "f": ids},
             ).all()
             if len(rows) != len(ids):
                 raise AppError(404, "file_not_found")

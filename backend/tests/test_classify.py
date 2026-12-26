@@ -123,6 +123,35 @@ def test_zip_bomb_is_refused_before_it_is_opened(monkeypatch: pytest.MonkeyPatch
     assert run(b.getvalue()) == ("xlsx", "unknown", "unreadable", "too_large")
 
 
+def test_a_shared_text_part_named_like_a_sheet_is_still_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reader finds parts by their declared type, so the limit must do the same."""
+    good = workbook([["Date", "Narration", "Debit", "Credit", "Balance"], ["1", "x", "2", "", "3"]])
+    shared = "".join(f"<si><t>row {i} {'x' * 40}</t></si>" for i in range(3000))  # about 170 KB
+    shared = f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{shared}</sst>'
+    declared = (
+        '<Override PartName="/xl/worksheets/s.xml" ContentType="application/'
+        'vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'
+    )
+    b = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(good)) as old, zipfile.ZipFile(b, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "[Content_Types].xml":
+                data = data.replace(b"</Types>", declared.encode())
+            new.writestr(name, data)
+        new.writestr("xl/worksheets/s.xml", shared)
+    monkeypatch.setattr("app.parsers.classify.MAX_PART_IN_MEMORY", 100_000)
+    assert run(good)[:3] == ("xlsx", "bank", "ready")
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: pytest.fail("opened"))
+    assert run(b.getvalue()) == ("xlsx", "unknown", "unreadable", "too_large")
+
+
+def test_a_large_sheet_is_not_limited_like_the_other_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [["Date", "Narration", "Debit", "Credit", "Balance"], *[["1", "x", "2", "", "3"]] * 3000]
+    monkeypatch.setattr("app.parsers.classify.MAX_PART_IN_MEMORY", 100_000)
+    assert run(workbook(rows))[:3] == ("xlsx", "bank", "ready")
+
+
 def test_table_on_a_later_sheet_is_found() -> None:
     data = workbook(
         [["Bank of Test"], ["Date", "Narration", "Debit", "Credit", "Balance"], ["1", "x", "2", "", "3"]]

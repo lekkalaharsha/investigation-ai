@@ -278,6 +278,25 @@ def test_choosing_folders_again_never_loses_a_first_hash(
     assert (before["sha256"],) in kept
 
 
+def test_going_back_to_a_folder_compares_with_its_first_hashes(
+    client: TestClient, officer: Headers, scanned: str, case_a: Path, tmp_path: Path, audit: AuditLog
+) -> None:
+    before = files(client, officer, scanned)
+    other = tmp_path / "other"
+    shutil.copytree(DATA / "case_B", other)
+    assign(client, officer, scanned, other)
+    (case_a / "bank_A.csv").write_bytes(b"swapped while the case pointed elsewhere")
+    counts = assign(client, officer, scanned, case_a).json()
+    assert (counts["files"], counts["changed"], counts["missing"]) == (11, 1, 0)
+    rows = client.get(f"/api/cases/{scanned}/files", headers=officer).json()
+    assert {f["integrity"] for f in rows if f["rel_path"] == "bank_A.csv"} == {"ok", "changed"}
+    assert before["bank_A.csv"]["sha256"] in {f["sha256"] for f in rows if f["integrity"] == "changed"}
+    assert files(client, officer, scanned)["cdr_alpha.csv"]["id"] == before["cdr_alpha.csv"]["id"]
+    assert [e.source_ref for e in audit.of_case(scanned) if e.action == "evidence_changed"] == [
+        before["bank_A.csv"]["id"]
+    ]
+
+
 def test_a_file_that_cannot_be_checked_is_not_called_unchanged(
     client: TestClient, officer: Headers, scanned: str, case_a: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
