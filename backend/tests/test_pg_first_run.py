@@ -1,6 +1,5 @@
 """M0.2 - the bundled PostgreSQL: first run, secrets file and single instance."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -11,35 +10,23 @@ from app.pg.lock import AlreadyRunningError, InstanceLock
 from app.pg.manager import EmbeddedPostgres
 from app.pg.secrets import SecretStore
 
-PHONE = "6000123456"
-
 
 def connect(pg: EmbeddedPostgres, role: str = "app_owner") -> psycopg.Connection:
     return psycopg.connect(**pg.conninfo(role), autocommit=True)
 
 
-@pytest.fixture(scope="module")
-def root(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return tmp_path_factory.mktemp("pg root தமிழ்")  # a space and non-ASCII letters, like a real user folder
-
-
-@pytest.fixture
-def pg(root: Path) -> Iterator[EmbeddedPostgres]:
+def test_interrupted_first_run_starts_over(tmp_path: Path) -> None:
+    root = tmp_path / "பயனர் பெயர்"  # Tamil letters and a space, like a real Windows user folder
+    half = root / "pgdata.init"
+    half.mkdir(parents=True)
+    (half / "PG_VERSION").write_text("16")
     p = EmbeddedPostgres(root, pg_bin_dir())
     p.start()
-    yield p
-    p.stop()
-
-
-def test_interrupted_first_run_starts_over(tmp_path: Path) -> None:
-    half = tmp_path / "pgdata.init"
-    half.mkdir()
-    (half / "PG_VERSION").write_text("16")
-    p = EmbeddedPostgres(tmp_path, pg_bin_dir())
-    p.start()
+    assert p.is_healthy()
     with connect(p) as c:
         assert c.execute("SELECT 1").fetchone() == (1,)
     p.stop()
+    assert not p.is_healthy()
     assert not half.exists()
 
 

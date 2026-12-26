@@ -11,13 +11,16 @@
 
 ## Install prerequisites
 1. Python 3.11/3.12 (python.org, "Add to PATH"), Node 20 LTS, Git, `make` (Git Bash/choco) — or run the commands in the Makefile by hand.
-2. **PostgreSQL 16 zip binaries** (EnterpriseDB "binaries" zip — no installer/admin needed) → set `PG_BIN_DIR` in `.env`.
+2. **PostgreSQL 16 zip binaries** (EnterpriseDB "binaries" zip, 16.16 used for M0; check its SHA-256) → unpack into `vendor/`, so that `vendor/pgsql/bin/postgres.exe` exists (git-ignored). Kept elsewhere? Set the environment variable `PG_BIN_DIR`.
 3. **llama.cpp release** for Windows (CPU build, or CUDA build for NVIDIA) → set `LLAMA_SERVER` to `llama-server.exe`.
 4. GGUF models for the candidates in `config/models.yaml` (check each licence) → put in `models/candidates/`.
 5. Claude Code: `npm i -g @anthropic-ai/claude-code`.
 
 ## One command
 `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` → `.env`, folders, synthetic data, scorer self-check, doctor.
+Then `make ui` (builds the window's pages; needed once and after UI changes) and `make dev` (window with live reload). On Windows `make` can be MinGW's `mingw32-make`, run from Git Bash.
+To run without live reload: `cd backend && ../.venv/Scripts/python.exe -m app.desktop` (add `--data-dir <folder>` to keep test data apart).
+The app stores its database and logs in `%LOCALAPPDATA%\InvestigationAI`. Turn on BitLocker for that drive before any real case data (NFR-Sec).
 `python scripts/doctor.py` lists what is missing (WARN until M0/M3 need it).
 
 ## Model release (FR-15.9)

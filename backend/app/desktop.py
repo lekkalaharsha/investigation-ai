@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -91,14 +92,15 @@ def _switch_off_smartscreen() -> None:
     """
     from webview.platforms.edgechromium import EdgeChrome
 
-    original = EdgeChrome.on_webview_ready
+    edge: Any = EdgeChrome
+    original = edge.on_webview_ready
 
     def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
         if args.IsSuccess:
             sender.CoreWebView2.Settings.IsReputationCheckingRequired = False
         original(self, sender, args)
 
-    EdgeChrome.on_webview_ready = on_webview_ready
+    edge.on_webview_ready = on_webview_ready
 
 
 def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
@@ -113,7 +115,7 @@ def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
             cwd=RESOURCE_ROOT / "frontend",
             env={**os.environ, "IAI_BACKEND": runtime.origin},
         )
-        time.sleep(3)
+        _wait_for_vite()
     try:
         webview.settings["ALLOW_DOWNLOADS"] = True  # audit export
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
@@ -126,6 +128,8 @@ def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
             min_size=(960, 640),
             text_select=True,
         )
+        if window is None:
+            raise RuntimeError("the window could not be created")
         window.events.loaded += lambda: log.info("window_loaded")
         _switch_off_smartscreen()
         webview.start(gui="edgechromium", private_mode=True, storage_path=str(storage), debug=dev)
@@ -136,6 +140,14 @@ def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
                 check=False,
                 capture_output=True,
             )
+
+
+def _wait_for_vite() -> None:
+    for _ in range(150):
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", 5173)) == 0:
+                return
+        time.sleep(0.2)
 
 
 def _tell(message: str, *, quiet: bool) -> None:

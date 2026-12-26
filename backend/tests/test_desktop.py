@@ -1,5 +1,7 @@
 """M0.2, M0.3, M0.7, M0.8 - the real app as its own process: start, network, kill -9, restart, logs."""
 
+import json
+import platform
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -10,6 +12,24 @@ import psutil
 import pytest
 from conftest import ADMIN, OFFICER, prepared_cluster
 from running_app import RunningApp, postgres_of
+
+from app import desktop, runtime
+from app.config import ConfigError
+from app.pg.lock import InstanceLock
+
+PHONE, ACCOUNT = "6000123456", "501000123456"  # synthetic
+START_AND_TRY_TO_GET_OUT = """
+import json, socket, sys
+from pathlib import Path
+from app.runtime import Runtime
+r = Runtime(Path(sys.argv[1]))
+r.start()
+try:
+    socket.create_connection(("192.0.2.1", 443), 2)
+except OSError as e:
+    print(json.dumps([type(e).__name__, r.port, r.launch_token]))
+r.stop()
+"""
 
 LAN_PROBE = (
     "import socket,sys\n"
@@ -101,21 +121,32 @@ def test_kill_and_relaunch_keeps_accounts_and_audit(running: RunningApp, data: P
         head = {"X-Session": r.json()["session"]}
         body = {"username": OFFICER[0], "password": OFFICER[1], "role": "io"}
         assert again.http.post("/admin/users", headers=head, json=body).status_code == 201
+        # Case values through every kind of path: refused, processed and stored, and an officer's own request.
+        chat = f"/cases/{ACCOUNT}/chat"
+        assert again.http.post(chat, headers=head, json={"q": PHONE}).status_code == 403
         assert (
-            again.http.post("/cases/6000123456/chat", headers=head, json={"q": "6000123456"}).status_code
-            == 403
+            again.http.post("/auth/login", json={"username": PHONE, "password": ACCOUNT}).status_code == 401
         )
+        named = {"username": PHONE, "password": "p " + ACCOUNT, "role": "io"}
+        assert again.http.post("/admin/users", headers=head, json=named).status_code == 201
+        assert again.http.post("/admin/users", headers=head, json=named).status_code == 409
+        r = again.http.post("/auth/login", json={"username": PHONE, "password": "p " + ACCOUNT})
+        io = {"X-Session": r.json()["session"]}
+        assert again.http.post(chat, headers=io, json={"q": PHONE}).status_code == 501
         assert again.http.get("/admin/audit/verify", headers=head).json()["ok"] is True
+        entries = again.http.get("/admin/audit", headers=head).json()
         launch_token = again.http.headers["Authorization"].removeprefix("Bearer ")
     finally:
         code = again.close()
     assert code == 0
     assert postgres_of(data) == []
+    assert {e["computer_name"] for e in entries} == {platform.node()}
 
     logs = "".join(f.read_text(encoding="utf-8", errors="replace") for f in (data / "logs").iterdir())
     assert "app_started" in logs
     for private in (
-        "6000123456",
+        PHONE,
+        ACCOUNT,
         ADMIN[0],
         ADMIN[1],
         OFFICER[0],
@@ -124,3 +155,33 @@ def test_kill_and_relaunch_keeps_accounts_and_audit(running: RunningApp, data: P
         launch_token,
     ):
         assert private not in logs
+
+
+def test_the_running_app_blocks_outbound_and_each_launch_differs(tmp_path: Path) -> None:
+    data = prepared_cluster(tmp_path)
+    runs = []
+    for _ in range(2):
+        out = subprocess.run(
+            [sys.executable, "-c", START_AND_TRY_TO_GET_OUT, str(data)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        runs.append(json.loads(out.stdout))
+    assert [r[0] for r in runs] == ["OutboundBlockedError"] * 2
+    assert runs[0][1] != runs[1][1]
+    assert runs[0][2] != runs[1][2]
+
+
+def test_a_bad_config_stops_the_app_before_anything_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def bad() -> None:
+        raise ConfigError("config/app.yaml: idle_lock_minutes")
+
+    monkeypatch.setattr(runtime, "load_settings", bad)
+    code = desktop.main(["--headless", str(tmp_path / "ready.json"), "--data-dir", str(tmp_path / "d")])
+    assert code == 1
+    assert not (tmp_path / "ready.json").exists()
+    assert not (tmp_path / "d" / "pgdata").exists()
+    InstanceLock(tmp_path / "d").acquire()  # nothing still holds the folder

@@ -11,7 +11,7 @@ if ([version]$pyv -lt [version]"3.11") { throw "Python 3.11+ required, found $py
 Need node "Node 20 LTS (for the React UI)"
 
 Say ".env"
-if (-not (Test-Path .env)) { Copy-Item .env.example .env; Write-Host "created .env - set PG_BIN_DIR and LLAMA_SERVER" }
+if (-not (Test-Path .env)) { Copy-Item .env.example .env; Write-Host "created .env - set LLAMA_SERVER (PostgreSQL goes in vendor\pgsql, see docs\ENVIRONMENT.md)" }
 
 Say "Python venv + backend deps (skipped until backend/app exists)"
 if (Test-Path backend\app) {

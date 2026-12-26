@@ -28,11 +28,13 @@ eval-qa:         ## (M9) product headless over gold questions -> predictions -> 
 	$(PY) $(QA)/score_qa.py --gold $(GEN)/gold_qa.jsonl --truth $(GEN)/truth --pred $(PRED) --gate
 bench-llm:       ## (M3.0) each candidate in config/models.yaml over gold_qa
 	cd backend && $(PY) -m app.eval.bench_llm --models ../config/models.yaml --gold ../$(GEN)/gold_qa.jsonl
-test:
+test: frontend/dist/index.html
 	cd backend && $(PY) -m pytest -q
 lint:
-	cd backend && $(PY) -m ruff check . && $(PY) -m ruff format --check . && $(PY) -m mypy app/core
+	cd backend && $(PY) -m ruff check . && $(PY) -m ruff format --check . && $(PY) -m mypy app
 	cd frontend && npm run lint
+frontend/dist/index.html: $(wildcard frontend/src/* frontend/*.json frontend/*.ts frontend/index.html)
+	$(MAKE) ui
 ui:              ## build the React UI that the desktop window loads
 	cd frontend && npm ci && npm run build
 dev:             ## (M0) backend + vite + pywebview

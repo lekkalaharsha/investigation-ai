@@ -1,8 +1,8 @@
 """Blocks outbound connections made by this Python process (FR-14.2).
 
 It covers Python sockets, DNS lookups and asyncio. It cannot see native code (libpq, WebView2) or child
-processes; those are covered by loopback-only settings, the process-tree check in tests/test_offline.py and
-the optional firewall rule.
+processes; those are covered by loopback-only settings, by the browser arguments and SmartScreen switch in desktop.py,
+by the process checks in tests/test_desktop.py and tests/test_window.py, and by the optional firewall rule.
 """
 
 import ipaddress

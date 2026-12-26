@@ -5,8 +5,10 @@ from conftest import ADMIN, OFFICER, Clock, login
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from app.config import load_settings
 from app.db import Database
 from app.services.audit import AuditLog
+from app.services.auth import AuthService
 
 WRONG = "not the right phrase"
 Headers = dict[str, str]
@@ -101,6 +103,17 @@ def test_idle_session_locks_and_needs_the_password(
     assert client.post("/api/auth/activity", headers=officer).status_code == 423
     assert client.post("/api/auth/unlock", headers=officer, json={"password": OFFICER[1]}).status_code == 204
     assert client.post("/api/auth/activity", headers=officer).status_code == 204
+
+
+def test_idle_time_comes_from_the_config(db: Database, audit: AuditLog, clock: Clock) -> None:
+    config = load_settings().app.model_copy(update={"session_timeout_minutes": 5})
+    auth = AuthService(db.app, audit, config, clock=clock)
+    auth.create_first_admin(*ADMIN)
+    token = auth.login(*ADMIN)[0]
+    clock.advance(minutes=4, seconds=59)
+    assert auth.authenticate(token, touch=False).locked is False
+    clock.advance(seconds=1)
+    assert auth.authenticate(token, touch=False).locked is True
 
 
 def test_checking_the_session_does_not_keep_it_awake(

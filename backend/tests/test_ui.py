@@ -67,6 +67,8 @@ def test_first_run_to_officer_login(app: RunningApp, page: Page, tmp_path: Path)
     page.goto(f"http://127.0.0.1:{app.port}/#{token}")
 
     expect(page.get_by_role("heading", name="Create the first admin")).to_be_visible()
+    expect(page.get_by_role("heading", name="முதல் நிர்வாகியை உருவாக்கு")).to_be_visible()
+    assert page.locator('.t:not(:has([lang="ta"])), .t:not(:has([lang="en"]))').count() == 0
     shot(page, "setup")
     assert token not in page.url
     fill(page, username=ADMIN[0], password=ADMIN[1], again=ADMIN[1])
@@ -109,6 +111,16 @@ def test_lock_screen_hides_the_page_until_the_password_is_right(page: Page) -> N
     fill(page, password=OFFICER[1])
     button(page, "Unlock")
     expect(page.get_by_role("heading", name="Cases")).to_be_visible()
+
+
+def test_screen_locks_by_itself_when_the_backend_says_so(app: RunningApp, page: Page) -> None:
+    """The backend measures idle time (test_auth_api.py); the page has to follow without a click."""
+    with page.expect_request("**/api/auth/session", timeout=15_000) as polled:
+        pass
+    session = polled.value.headers["x-session"]
+    assert app.http.post("/auth/lock", headers={"X-Session": session}).status_code == 204
+    expect(page.get_by_role("heading", name="Screen locked")).to_be_visible(timeout=15_000)
+    expect(page.get_by_role("heading", name="Cases")).to_be_hidden()
 
 
 def test_reload_keeps_the_app_usable(page: Page) -> None:

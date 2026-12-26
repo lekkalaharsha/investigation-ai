@@ -72,6 +72,8 @@ class EmbeddedPostgres:
         self._launch()
         try:
             self._prepare_roles()
+            if not self.is_healthy():
+                raise PostgresError("the database started but does not answer")
         except BaseException:
             self.stop()
             raise

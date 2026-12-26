@@ -16,8 +16,9 @@ and anonymised export only. No cloud, no external API, no server.
 ## Quick start
 1. `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` (creates `.env`, folders, synthetic data, runs the scorer self-check).
 2. `python scripts/doctor.py` — fix any FAIL.
-3. `make bench-oracle` → PASS; `make bench-baselines` → each FAIL (proof the scorer works). See `benchmarks/RESULTS.md`.
-4. Open this folder in Claude Code, paste **Session 1** from `KICKOFF.md`, then loop `/next`; close milestones with `/milestone M<n>`.
+3. `make ui`, then `make dev` — opens the app; the first run asks for an admin account.
+4. `make bench-oracle` → PASS; `make bench-baselines` → each FAIL (proof the scorer works). See `benchmarks/RESULTS.md`.
+5. Open this folder in Claude Code, paste **Session 1** from `KICKOFF.md`, then loop `/next`; close milestones with `/milestone M<n>`.
 
 ## Kit map
 | Path | What |
