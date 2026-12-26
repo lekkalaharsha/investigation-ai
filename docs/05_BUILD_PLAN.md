@@ -14,11 +14,11 @@ Benchmarks (`make data`, `make bench-oracle`, `make eval-qa`) exist from day 1 a
 - [x] **M0.8 No-data-in-logs**: allow-list logger. *NFR-Sec* *AC:* test greps logs after a full run for synthetic phone/account numbers → none.
 
 ## M1 — Cases, folder intake, evidence integrity (Day 3–4)
-- [ ] **M1.1 Case CRUD** (crime no., date, station, district, description), list with status/last activity, reopen. *FR-2.1, 2.3*
-- [ ] **M1.2 Folder assignment**: IO picks exactly one folder manually; nothing automatic. *FR-2.2* *AC:* API has no endpoint that creates a case or assigns a folder without an explicit IO action.
-- [ ] **M1.3 Scan + inventory**: type detect (CSV, XLSX/XLS, native PDF, scanned PDF (no text layer), image, text, unsupported), table of name/type/size/status, then **wait**. Excludes the case output folder. *FR-3.1, 3.2, 12.6* *AC:* on `data/synthetic/case_A` matches `truth/manifest.json` (`expected_type`/`expected_status` for all 11 files incl. `scan_no_text.pdf`→needs OCR, `corrupt_stmt.xlsx`→unreadable, `tool.bin`→unsupported); output folder never appears after generation + rescan.
-- [ ] **M1.4 Hash + read-only**: SHA-256 of raw bytes at first read, stored with name/size/time; originals never written/renamed/deleted. *FR-4.1, 4.2* *AC:* hashes equal manifest; read-only ACL folder still works; test asserts no write syscalls to the evidence folder.
-- [ ] **M1.5 Confirm + subset + correct type**: parse only after confirmation; subset selection; IO can reclassify; one bad file never stops the batch. *FR-3.3, 3.4, 3.5, NFR-Rel*
+- [x] **M1.1 Case CRUD** (crime no., date, station, district, description), list with status/last activity, reopen. *FR-2.1, 2.3*
+- [x] **M1.2 Folder assignment**: IO picks exactly one folder manually; nothing automatic. *FR-2.2* *AC:* API has no endpoint that creates a case or assigns a folder without an explicit IO action.
+- [x] **M1.3 Scan + inventory**: type detect (CSV, XLSX/XLS, native PDF, scanned PDF (no text layer), image, text, unsupported), table of name/type/size/status, then **wait**. Excludes the case output folder. *FR-3.1, 3.2, 12.6* *AC:* on `data/synthetic/case_A` matches `truth/manifest.json` (`expected_type`/`expected_status` for all 11 files incl. `scan_no_text.pdf`→needs OCR, `corrupt_stmt.xlsx`→unreadable, `tool.bin`→unsupported); output folder never appears after generation + rescan.
+- [x] **M1.4 Hash + read-only**: SHA-256 of raw bytes at first read, stored with name/size/time; originals never written/renamed/deleted. *FR-4.1, 4.2* *AC:* hashes equal manifest; read-only ACL folder still works; test asserts no write syscalls to the evidence folder.
+- [x] **M1.5 Confirm + subset + correct type**: parse only after confirmation; subset selection; IO can reclassify; one bad file never stops the batch. *FR-3.3, 3.4, 3.5, NFR-Rel*
 
 ## M2 — Parsers + import summary (Day 5–8)
 - [ ] **M2.1 Layout engine**: header-signature matching → column map; unknown layout → mapping UI proposal the IO confirms, saved as a layout profile. *FR-3.4, 5.1* From M0: replace the shape check in `core/log_policy.py` with fixed value lists before case data is parsed.

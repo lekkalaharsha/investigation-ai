@@ -114,6 +114,15 @@ def test_problems_come_with_a_reason(data: bytes, expected: tuple[str, str, str,
     assert run(data) == expected
 
 
+def test_zip_bomb_is_refused_before_it_is_opened(monkeypatch: pytest.MonkeyPatch) -> None:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", "<x/>")
+        z.writestr("xl/sharedStrings.xml", bytes(30_000_000))
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **k: pytest.fail("opened"))
+    assert run(b.getvalue()) == ("xlsx", "unknown", "unreadable", "too_large")
+
+
 def test_table_on_a_later_sheet_is_found() -> None:
     data = workbook(
         [["Bank of Test"], ["Date", "Narration", "Debit", "Credit", "Balance"], ["1", "x", "2", "", "3"]]

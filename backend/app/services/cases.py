@@ -94,7 +94,7 @@ class CaseService:
             rows = c.execute(
                 text(
                     "SELECT id::text, crime_no, incident_date, station, district, status, last_activity_at,"
-                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND integrity <> 'changed')"
+                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND integrity NOT IN ('changed', 'other_folder'))"
                     " AS files FROM cases ORDER BY last_activity_at DESC, crime_no"
                 )
             )
@@ -177,19 +177,24 @@ class CaseService:
             ).scalars()
             if any(overlaps(folder, Path(o)) for o in others):
                 raise AppError(409, "folder_in_use")
-            if case["evidence_folder"]:
+            same = case["evidence_folder"] == str(folder)
+            if case["evidence_folder"] and not same:
                 if c.execute(
                     text("SELECT EXISTS (SELECT 1 FROM jobs WHERE case_id = CAST(:id AS uuid))"),
                     {"id": case_id},
                 ).scalar_one():
                     raise AppError(409, "folder_fixed")
-                c.execute(text("DELETE FROM files WHERE case_id = CAST(:id AS uuid)"), {"id": case_id})
-            c.execute(
-                text("UPDATE cases SET evidence_folder = :f WHERE id = CAST(:id AS uuid)"),
-                {"f": str(folder), "id": case_id},
-            )
-            action = "folder_changed" if case["evidence_folder"] else "folder_assigned"
-            self._audit.append(action, user_id=who.user_id, case_id=case_id)
+                c.execute(
+                    text("UPDATE files SET integrity = 'other_folder' WHERE case_id = CAST(:id AS uuid)"),
+                    {"id": case_id},
+                )
+            if not same:
+                c.execute(
+                    text("UPDATE cases SET evidence_folder = :f WHERE id = CAST(:id AS uuid)"),
+                    {"f": str(folder), "id": case_id},
+                )
+                action = "folder_changed" if case["evidence_folder"] else "folder_assigned"
+                self._audit.append(action, user_id=who.user_id, case_id=case_id)
         return self.scan(who, case_id)
 
     def scan(self, who: Principal, case_id: str) -> dict[str, int]:
@@ -222,7 +227,7 @@ class CaseService:
             c.execute(
                 text(
                     "UPDATE files SET integrity = 'missing', last_checked_at = :n, updated_at = now()"
-                    " WHERE case_id = CAST(:id AS uuid) AND integrity = 'ok' AND rel_path <> ALL(:seen)"
+                    " WHERE case_id = CAST(:id AS uuid) AND integrity IN ('ok', 'unverified') AND rel_path <> ALL(:seen)"
                 ),
                 {"id": case_id, "seen": seen, "n": self._clock()},
             )
@@ -238,6 +243,7 @@ class CaseService:
                 "unreadable": present["unreadable"],
                 "changed": changed,
                 "missing": sum(r.integrity == "missing" for r in rows),
+                "unverified": sum(r.integrity == "unverified" for r in rows),
             }
             self._audit.append("scan_done", user_id=who.user_id, case_id=case_id, payload=summary)
         return summary
@@ -247,19 +253,16 @@ class CaseService:
         old = c.execute(
             text(
                 "SELECT id::text, sha256 FROM files WHERE case_id = CAST(:id AS uuid) AND rel_path = :p"
-                " AND integrity <> 'changed'"
+                " AND integrity NOT IN ('changed', 'other_folder')"
             ),
             {"id": case_id, "p": f.rel_path},
         ).first()
         now = self._clock()
         if old and (old.sha256 == f.sha256 or f.sha256 is None):
-            # Unchanged, or not readable right now: the first record stands.
+            # The first record stands. A file that cannot be read right now has not been shown to be unchanged.
             c.execute(
-                text(
-                    "UPDATE files SET integrity = 'ok', last_checked_at = CASE WHEN integrity = 'ok'"
-                    " AND sha256 IS NOT NULL THEN last_checked_at ELSE :n END WHERE id = CAST(:f AS uuid)"
-                ),
-                {"f": old.id, "n": now},
+                text("UPDATE files SET integrity = :state, last_checked_at = :n WHERE id = CAST(:f AS uuid)"),
+                {"f": old.id, "n": now, "state": "ok" if old.sha256 == f.sha256 else "unverified"},
             )
             return False
         if old:
@@ -292,7 +295,7 @@ class CaseService:
                     "SELECT id::text, rel_path, size, mtime, sha256, first_read_at, last_checked_at, kind,"
                     " detected_type::text, record_type::text, type_corrected_by IS NOT NULL AS type_corrected,"
                     " status, status_reason, integrity FROM files WHERE case_id = CAST(:id AS uuid)"
-                    " ORDER BY rel_path, first_read_at"
+                    " AND integrity <> 'other_folder' ORDER BY rel_path, first_read_at"
                 ),
                 {"id": case_id},
             )

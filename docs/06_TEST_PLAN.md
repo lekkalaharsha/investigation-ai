@@ -31,11 +31,11 @@ Report numbers per language and per kind; never tune on the evaluation seed (M9.
 | FR | Implemented in | Test(s) | Status |
 |---|---|---|---|
 | 1.1–1.4 | services/auth, core/auth_policy, api/security | test_auth_api.py, test_auth_policy.py, test_api_guards.py (Admin → 403 on chat/parse/generate; locked session opens nothing), test_ui.py (lock screen) | ☑ M0; re-check 1.3 when the routes are real (M2, M3.5, M6) |
-| 2.1–2.3 | services/cases | test_cases.py | ☐ |
-| 2.2 | services/cases | test_no_auto_assign.py | ☐ |
+| 2.1–2.3 | services/cases, api/case_routes | test_cases_api.py, test_ui.py | ☑ M1 |
+| 2.2 | services/cases | test_cases_api.py (only an officer action creates a case or assigns a folder; one case, one folder) | ☑ M1 |
 | 2.4 | tools/cross_case | eval `cross_case.*`, `b_link_c1.*` | ☐ |
-| 3.1–3.5 | services/intake | test_inventory_manifest.py (matches `truth/manifest.json`) | ☐ |
-| 4.1–4.2 | services/evidence | test_hashes.py, test_readonly_folder.py | ☐ |
+| 3.1–3.5 | services/evidence, parsers/classify, core/record_type | test_classify.py (matches `truth/manifest.json`), test_evidence.py, test_cases_api.py | ☑ M1; 3.5 for parsing M2 |
+| 4.1–4.2 | services/evidence, migrations/0002 (hash columns cannot be updated) | test_evidence.py (hashes, no writes, read-only folder), test_cases_api.py (rescan) | ☑ M1 |
 | 4.3–4.4 | docs/ | `check_documents.py` (report/letter/email), test_versioning.py | ☐ |
 | 5.1–5.6 | parsers/ | test_parse_cdr/ipdr/caf/bank.py, test_import_summary.py (4+1 rejected rows w/ reasons) | ☐ |
 | 6.x (opt.) | services/ocr | test_ocr_flags.py | ☐ |

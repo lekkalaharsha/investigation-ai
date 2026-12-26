@@ -17,7 +17,9 @@ from app.core.record_type import HEADER_SEARCH_ROWS, RecordType, detect_record_t
 from app.parsers.text import DELIMITERS, decode, encoding_of, split_rows, table_delimiter
 
 SAMPLE = 256 * 1024
-MAX_UNPACKED = 2 * 1024**3
+MAX_UNPACKED = 1024**3
+MAX_PART_IN_MEMORY = 100 * 1024**2  # everything except the sheets is loaded whole
+MAX_RATIO = 200  # real spreadsheets shrink 5 to 30 times
 MIN_TEXT_PER_PAGE = 20
 PDF_LOCK = threading.Lock()  # PDFium is not thread-safe
 
@@ -70,19 +72,29 @@ def _tables(kind: str, sheets: list[list[list[object]]]) -> Classified:
     return Classified(kind, "other", "ready")
 
 
+def _is_bomb(parts: list[zipfile.ZipInfo]) -> bool:
+    if sum(p.file_size for p in parts) > MAX_UNPACKED:
+        return True
+    return any(
+        (p.file_size > MAX_PART_IN_MEMORY and not p.filename.startswith("xl/worksheets/"))
+        or (p.file_size > 1024**2 and p.file_size > MAX_RATIO * max(p.compress_size, 1))
+        for p in parts
+    )
+
+
 def _zip(f: IO[bytes]) -> Classified:
     try:
         f.seek(0)
         with zipfile.ZipFile(f) as z:
             names = set(z.namelist())
-            unpacked = sum(i.file_size for i in z.infolist())
+            too_large = _is_bomb(z.infolist())
     except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError):
         return _unreadable("unsupported", "damaged_file")
     if "word/document.xml" in names:
         return _unsupported("word_document")
     if "xl/workbook.xml" not in names:
         return _unsupported("archive")
-    if unpacked > MAX_UNPACKED:
+    if too_large:
         return _unreadable("xlsx", "too_large")
     try:
         f.seek(0)

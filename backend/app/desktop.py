@@ -142,6 +142,7 @@ def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
             height=820,
             min_size=(960, 640),
             text_select=True,
+            js_api=WindowApi(),
         )
         if window is None:
             raise RuntimeError("the window could not be created")
@@ -155,6 +156,16 @@ def _show_window(runtime: Runtime, *, dev: bool, storage: Path) -> None:
                 check=False,
                 capture_output=True,
             )
+
+
+class WindowApi:
+    """What the page may ask the window for. Only the folder dialog: the officer picks by hand (FR-2.2)."""
+
+    def pick_folder(self) -> str | None:
+        import webview
+
+        chosen = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+        return chosen[0] if chosen else None
 
 
 def _wait_for_vite() -> None:

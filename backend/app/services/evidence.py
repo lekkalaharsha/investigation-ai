@@ -57,7 +57,16 @@ def folder_problem(path: str, app_folder: Path) -> str | None:
     if _is_network(path):
         return "folder_not_local"
     folder = Path(path)
-    if not folder.is_absolute() or not folder.is_dir():
+    if not folder.is_absolute():
+        return "folder_not_found"
+    for part in [*reversed(folder.parents), folder]:
+        # lstat looks at a link itself. Following one could lead to a network share.
+        try:
+            if _is_link(os.lstat(part)):
+                return "folder_is_link"
+        except OSError:
+            return "folder_not_found"
+    if not folder.is_dir():
         return "folder_not_found"
     folder = folder.resolve()
     if _is_network(str(folder)):
@@ -65,6 +74,10 @@ def folder_problem(path: str, app_folder: Path) -> str | None:
     if overlaps(folder, app_folder.resolve()):
         return "folder_overlaps_app"
     return None
+
+
+def _is_link(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in _LINK_TAGS
 
 
 def overlaps(a: Path, b: Path) -> bool:
@@ -94,7 +107,7 @@ def _walk(folder: str, prefix: str, skip: set[str]) -> Iterator[tuple[str, str, 
         rel_path = prefix + e.name
         try:
             info = e.stat(follow_symlinks=False)
-            is_link = stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in _LINK_TAGS
+            is_link = _is_link(info)
             is_folder = e.is_dir(follow_symlinks=False)
         except OSError:
             yield e.path, rel_path, ("unreadable", "in_use_or_no_permission")

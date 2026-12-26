@@ -48,6 +48,14 @@ class RunningApp:
         return self.process.wait(40)
 
 
+def names_of(processes: list[psutil.Process]) -> dict[int, str]:
+    found = {}
+    for p in processes:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            found[p.pid] = p.name()
+    return found
+
+
 def kill_all(processes: list[psutil.Process], only: str = "") -> None:
     for p in processes:
         with contextlib.suppress(psutil.NoSuchProcess):  # some end by themselves once another is gone

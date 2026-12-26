@@ -60,6 +60,10 @@ export async function post<T = void>(path: string, body?: unknown): Promise<T> {
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+export async function patch(path: string, body: unknown): Promise<void> {
+  await send("PATCH", path, body);
+}
+
 export async function download(path: string, filename: string): Promise<void> {
   const url = URL.createObjectURL(await (await send("GET", path)).blob());
   const link = document.createElement("a");

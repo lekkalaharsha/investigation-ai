@@ -9,6 +9,13 @@ Format per entry:
 - Known limitations / follow-ups: …
 ```
 
+## 2026-12-26 — M1 Cases, folder intake, evidence integrity
+- Changed: cases (create, edit, close, reopen, history), one hand-picked evidence folder per case, read-only scan with SHA-256, inventory, type correction, confirmation of a subset (stored as a queued job; M2 runs it).
+- Tests: 272 passed, 0 skipped (full run plus a fixed window-test race).
+- FR covered: 2.1–2.3, 3.1–3.5 (parsing part in M2), 4.1, 4.2, 12.6 (exclusion from scans).
+- Beyond the plan: network folders and links are refused before anything touches them; cloud-only files are not opened, because Windows would download them; a changed file gets a new row and the first hash stays; the database hides other officers' cases (row-level security).
+- Known limitations: office files and PDFs are opened inside the app process, so a file built to crash the reader could close the app; two officers may pick the same folder without being told.
+
 ## 2026-12-26 — M0 Foundation
 - Changed: embedded PostgreSQL 16.16 manager, config loader, allow-list logger, outbound block, accounts/roles/lockout/idle lock, hash-chained audit log, desktop window, setup/login/lock/admin screens in Tamil + English, `doctor` checks for BitLocker and WebView2.
 - Order: M0.1, .4, .8, .7, .2, .6, .5, .3 (later ones needed the earlier ones).

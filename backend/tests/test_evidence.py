@@ -151,6 +151,20 @@ def test_links_out_of_the_folder_are_not_followed(case_a: Path, tmp_path: Path) 
     assert not any("secret" in name for name in found)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows junctions")
+def test_a_link_cannot_lead_to_another_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A link on a pen drive could point to a network share, so none is followed, not even to look."""
+    (tmp_path / "real" / "sub").mkdir(parents=True)
+    link = tmp_path / "link"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(tmp_path / "real")], check=True, capture_output=True
+    )
+    monkeypatch.setattr(Path, "is_dir", lambda *a: pytest.fail("followed the link"))
+    monkeypatch.setattr(Path, "resolve", lambda *a: pytest.fail("followed the link"))
+    assert folder_problem(str(link), tmp_path / "app") == "folder_is_link"
+    assert folder_problem(str(link / "sub"), tmp_path / "app") == "folder_is_link"
+
+
 def test_which_folders_can_be_chosen(tmp_path: Path) -> None:
     app = tmp_path / "InvestigationAI"
     (app / "outputs").mkdir(parents=True)

@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from running_app import RunningApp
 
 from app.config import UI_DIR
 
+DATA = Path(__file__).resolve().parents[2] / "data" / "synthetic"
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.skipif(not (UI_DIR / "index.html").exists(), reason="run `make ui` first"),
@@ -121,6 +123,37 @@ def test_screen_locks_by_itself_when_the_backend_says_so(app: RunningApp, page: 
     assert app.http.post("/auth/lock", headers={"X-Session": session}).status_code == 204
     expect(page.get_by_role("heading", name="Screen locked")).to_be_visible(timeout=15_000)
     expect(page.get_by_role("heading", name="Cases")).to_be_hidden()
+
+
+def test_case_from_creation_to_confirmed_import(page: Page, tmp_path_factory: pytest.TempPathFactory) -> None:
+    page.reload()
+    log_in(page, OFFICER)
+    folder = tmp_path_factory.mktemp("evidence") / "case A"
+    shutil.copytree(DATA / "case_A", folder)
+    fill(
+        page, crime_no="TN/CCW/0001/2026", incident_date="2026-11-30", station="Cyber PS", district="Chennai"
+    )
+    button(page, "Create case")
+    expect(page.get_by_role("heading", name="TN/CCW/0001/2026")).to_be_visible()
+    fill(page, path=str(folder / "missing"))
+    button(page, "Use this folder")
+    expect(page.get_by_role("alert")).to_contain_text("The folder was not found")
+    fill(page, path=str(folder))
+    button(page, "Use this folder")
+    expect(page.get_by_role("button", name=re.compile("Import 8 selected files$"))).to_be_enabled()
+    expect(page.get_by_role("row", name=re.compile("scan_no_text.pdf"))).to_contain_text("Needs OCR")
+    expect(page.get_by_role("row", name=re.compile("corrupt_stmt.xlsx"))).to_contain_text(
+        "The file is damaged"
+    )
+    page.get_by_label("Record type of notes.txt").select_option("cdr")
+    page.get_by_label("Import notes.txt").uncheck()
+    shot(page, "inventory")
+    button(page, "Import 7 selected files")
+    expect(page.get_by_text("Waiting to be imported")).to_have_count(7)
+    expect(page.get_by_label("Record type of notes.txt")).to_have_value("cdr")
+    button(page, "All cases")
+    expect(page.get_by_role("button", name="TN/CCW/0001/2026")).to_be_visible()
+    shot(page, "cases")
 
 
 def test_reload_keeps_the_app_usable(page: Page) -> None:

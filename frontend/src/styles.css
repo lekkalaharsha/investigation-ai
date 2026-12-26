@@ -40,7 +40,7 @@ button.quiet:hover { background: #d9e3dd; }
 
 form { display: grid; gap: 18px; justify-items: start; }
 .field { display: grid; gap: 6px; width: 100%; font-weight: 600; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   font: 16px/1.4 var(--body);
   color: inherit;
   width: 100%;
@@ -98,6 +98,29 @@ form { display: grid; gap: 18px; justify-items: start; }
 table { width: 100%; margin-top: 18px; border-collapse: collapse; }
 th, td { text-align: left; vertical-align: top; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--rule); }
 td button { margin-left: 12px; padding: 4px 10px; font-size: 13px; }
+
+button.link { color: var(--ink); background: none; border: 0; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+td button.link { margin: 0; padding: 0; font-size: inherit; }
+button.link:hover { background: none; color: #35568a; }
+main.split { padding: 28px; }
+.case { display: grid; gap: 28px; align-content: start; }
+.case section { display: grid; gap: 14px; justify-items: start; }
+.case section > .row.spread, .case .files { width: 100%; }
+.case .folder { align-items: end; width: 100%; }
+.case .folder .field { flex: 1; min-width: 280px; }
+.path, .hash { overflow-wrap: anywhere; color: var(--ink-soft); }
+.files select { font: 14px/1.4 var(--body); color: inherit; padding: 5px 6px; background: #fff; border: 1px solid var(--rule); border-radius: 3px; }
+.files input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--ink); }
+.files .number { text-align: right; white-space: nowrap; }
+.files tr.changed, .files tr.missing, .files tr.unverified { color: var(--seal); }
+.files summary { cursor: pointer; overflow-wrap: anywhere; }
+.files dl { margin: 8px 0 0; font-size: 13px; }
+.files dd { margin: 0 0 6px; }
+.why { font-size: 13px; color: var(--ink-soft); }
+.history summary { cursor: pointer; font-weight: 600; }
+.history summary .t { vertical-align: top; }
+.history ol { list-style: none; padding: 0; }
+.history li { display: flex; gap: 24px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 
 /* The audit log is a hash chain, so it is drawn as one: each entry is linked to the one before it. */
 .chain { list-style: none; margin: 22px 0; padding: 0; }

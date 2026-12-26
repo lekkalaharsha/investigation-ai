@@ -42,12 +42,15 @@ CREATE TABLE files (
     status text NOT NULL CHECK (status IN
         ('ready', 'needs_ocr', 'unsupported', 'unreadable', 'queued', 'parsed', 'failed')),
     status_reason text,
-    integrity text NOT NULL DEFAULT 'ok' CHECK (integrity IN ('ok', 'changed', 'missing')),
+    integrity text NOT NULL DEFAULT 'ok' CHECK (integrity IN
+        ('ok', 'changed', 'missing', 'unverified', 'other_folder')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON COLUMN files.sha256 IS 'Raw bytes at first read (FR-4.1). A changed file gets a new row.';
-CREATE UNIQUE INDEX files_current_key ON files (case_id, rel_path) WHERE integrity <> 'changed';
+COMMENT ON COLUMN files.integrity IS
+    'changed, other_folder: old records that are kept; missing, unverified: could not be compared at the last check';
+CREATE UNIQUE INDEX files_current_key ON files (case_id, rel_path) WHERE integrity NOT IN ('changed', 'other_folder');
 
 CREATE TABLE jobs (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -66,7 +69,7 @@ CREATE INDEX jobs_case ON jobs (case_id, created_at);
 
 -- The app may not rewrite what was recorded at first read: those columns are missing here on purpose.
 GRANT SELECT, INSERT, UPDATE ON cases, jobs TO app_rw;
-GRANT SELECT, INSERT, DELETE ON files TO app_rw;
+GRANT SELECT, INSERT ON files TO app_rw;
 GRANT UPDATE (last_checked_at, record_type, type_corrected_by, status, status_reason, integrity, updated_at)
     ON files TO app_rw;
 

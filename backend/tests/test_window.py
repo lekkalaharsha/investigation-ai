@@ -10,7 +10,7 @@ from pathlib import Path
 import psutil
 import pytest
 from conftest import prepared_cluster
-from running_app import kill_all, postgres_of
+from running_app import kill_all, names_of, postgres_of
 
 from app.config import UI_DIR
 
@@ -51,7 +51,7 @@ def test_window_opens_stays_on_this_computer_and_closes_cleanly(tmp_path: Path) 
         while not ready_at or time.monotonic() < ready_at + 12:
             assert app.poll() is None, "the app closed by itself"
             assert time.monotonic() < deadline, "the page never loaded"
-            family = {p.pid: p.name() for p in [me, *me.children(recursive=True)]}
+            family = names_of([me, *me.children(recursive=True)])
             for c in psutil.net_connections("inet"):
                 if c.pid in family and c.raddr and c.raddr.ip not in ("127.0.0.1", "::1"):
                     outside.add((family[c.pid], c.raddr.ip))

@@ -6,12 +6,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import OFFICER, Clock, login
+from conftest import OFFICER, Clock, login, superuser
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.db import Database
+from app.pg.manager import EmbeddedPostgres
+from app.services import evidence
 from app.services.audit import AuditLog
+from app.services.evidence import Found, _problem
 
 Headers = dict[str, str]
 DATA = Path(__file__).resolve().parents[2] / "data" / "synthetic"
@@ -176,7 +179,7 @@ def test_inventory_matches_the_manifest_and_then_waits(
     (done,) = [r for r in audit.page() if r.action == "scan_done"]
     assert done.case_id == scanned
     assert done.payload == {
-        "files": 11, "ready": 8, "needs_ocr": 1, "unsupported": 1, "unreadable": 1, "changed": 0, "missing": 0,
+        "files": 11, "ready": 8, "needs_ocr": 1, "unsupported": 1, "unreadable": 1, "changed": 0, "missing": 0, "unverified": 0,
     }  # fmt: skip
     # FR-3.3: nothing has been parsed or queued
     assert client.get(f"/api/cases/{scanned}", headers=officer).json()["parse_job"] is None
@@ -241,6 +244,8 @@ def test_rescan_keeps_the_first_hash_and_reports_changes(
     now = {f["rel_path"]: f for f in rows}
     assert now["tool.bin"]["integrity"] == "missing"
     assert now["late.txt"]["status"] == "ready"
+    checked = now["bank_A.csv"].pop("last_checked_at")
+    assert checked > before["bank_A.csv"].pop("last_checked_at")
     assert now["bank_A.csv"] == before["bank_A.csv"]
     (event,) = [e for e in audit.page() if e.action == "evidence_changed"]
     assert event.source_ref == notes[0]["id"]
@@ -255,6 +260,43 @@ def test_the_app_cannot_rewrite_a_hash(
     for column in ("sha256", "first_read_at", "rel_path", "size"):
         with pytest.raises(ProgrammingError, match="permission denied"), db.app.begin() as c:
             c.execute(text(f"UPDATE files SET {column} = NULL"))
+
+
+def test_choosing_folders_again_never_loses_a_first_hash(
+    client: TestClient, officer: Headers, scanned: str, case_a: Path, tmp_path: Path, pg: EmbeddedPostgres
+) -> None:
+    before = files(client, officer, scanned)["notes.txt"]
+    (case_a / "notes.txt").write_text("changed", encoding="utf-8")
+    # the same folder again is only a rescan, so the change shows
+    assert assign(client, officer, scanned, case_a).json()["changed"] == 1
+    other = tmp_path / "other"
+    shutil.copytree(DATA / "case_B", other)
+    assign(client, officer, scanned, other)
+    assert "notes.txt" not in files(client, officer, scanned)
+    with superuser(pg) as c:
+        kept = c.execute("SELECT sha256 FROM files WHERE rel_path = 'notes.txt'").fetchall()
+    assert (before["sha256"],) in kept
+
+
+def test_a_file_that_cannot_be_checked_is_not_called_unchanged(
+    client: TestClient, officer: Headers, scanned: str, case_a: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (case_a / "bank_A.csv").rename(case_a.parent / "away.csv")
+    client.post(f"/api/cases/{scanned}/scan", headers=officer)
+    assert files(client, officer, scanned)["bank_A.csv"]["integrity"] == "missing"
+    (case_a.parent / "away.csv").rename(case_a / "bank_A.csv")
+
+    def locked(path: str, rel_path: str) -> Found:
+        return _problem(path, rel_path, "unreadable", "in_use_or_no_permission")
+
+    with monkeypatch.context() as m:
+        m.setattr(evidence, "_read", locked)
+        client.post(f"/api/cases/{scanned}/scan", headers=officer)
+    got = files(client, officer, scanned)["bank_A.csv"]
+    assert (got["integrity"], got["status"]) == ("unverified", "ready")
+    assert confirm(client, officer, scanned, [got["id"]]).json() == {"error": "file_not_ready"}
+    client.post(f"/api/cases/{scanned}/scan", headers=officer)
+    assert files(client, officer, scanned)["bank_A.csv"]["integrity"] == "ok"
 
 
 def test_same_content_twice_is_pointed_out(

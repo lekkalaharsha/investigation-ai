@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, download, get, post } from "./api";
 import { Field, useForm } from "./Entry";
-import { ACTIONS, type Bilingual, ErrorNote, ROLES, T } from "./text";
+import { ACTIONS, type Bilingual, ErrorNote, ROLES, T, time } from "./text";
 
 type Account = { id: string; username: string; role: string; locked_out: boolean; last_login: string | null };
 type Entry = { seq: number; ts: string; user_id: string | null; computer_name: string; action: string; hash: string };
 type Check = { ok: boolean; rows: number; problem: string | null };
 
 const PAGE = 100;
-const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" });
 const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : "internal_error");
 
 export function Admin() {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Admin } from "./Admin";
+import { Cases } from "./Cases";
 import { get, onSessionChange, post, setSession } from "./api";
 import { Lock, Login, Setup } from "./Entry";
 import { ROLES, T, ErrorNote } from "./text";
@@ -109,26 +110,8 @@ export function App() {
             <T t={["வெளியேறு", "Log out"]} />
           </button>
         </header>
-        {user.role === "admin" ? <Admin /> : <OfficerHome />}
+        {user.role === "admin" ? <Admin /> : <Cases />}
       </div>
     </>
-  );
-}
-
-function OfficerHome() {
-  return (
-    <main>
-      <h1>
-        <T t={["வழக்குகள்", "Cases"]} />
-      </h1>
-      <p className="empty">
-        <T
-          t={[
-            "இன்னும் வழக்குகள் இல்லை. வழக்கு உருவாக்கும் வசதி அடுத்த பதிப்பில் வரும்.",
-            "There are no cases yet. Creating a case comes in the next version.",
-          ]}
-        />
-      </p>
-    </main>
   );
 }
