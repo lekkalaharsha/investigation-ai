@@ -8,6 +8,8 @@ from collections import Counter
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
 _BOMS = [(codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16")]
 DELIMITERS = ",;\t|"
+_STRAY = b"\x00\x1a"  # an end-of-file mark or a padding byte some exports leave behind
+csv.field_size_limit(10 * 1024**2)
 
 
 def encoding_of(sample: bytes) -> str | None:
@@ -15,6 +17,8 @@ def encoding_of(sample: bytes) -> str | None:
     for bom, name in _BOMS:
         if sample.startswith(bom):
             return name
+    if sum(sample.count(b) for b in _STRAY) <= max(2, len(sample) // 1000):
+        sample = sample.translate(None, _STRAY)
     for name in ("utf-8", "cp1252"):
         try:
             decoded = codecs.getincrementaldecoder(name)().decode(sample)
@@ -24,8 +28,12 @@ def encoding_of(sample: bytes) -> str | None:
     return None
 
 
+def clean(text: str) -> str:
+    return text.replace("\x00", "").replace("\x1a", "")
+
+
 def decode(sample: bytes, encoding: str) -> str:
-    return codecs.getincrementaldecoder(encoding)(errors="replace").decode(sample)
+    return clean(codecs.getincrementaldecoder(encoding)(errors="replace").decode(sample))
 
 
 def split_rows(text: str, delimiter: str, limit: int | None = None) -> list[list[str]]:

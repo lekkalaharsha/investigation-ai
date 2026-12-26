@@ -10,6 +10,24 @@ HEADER_SEARCH_ROWS = 50
 _NOT_WORD = re.compile(r"[^a-z0-9|]+")
 
 
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_DATA = re.compile(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}|\d{8,}")
+
+
+def split_camel(text: str) -> str:
+    """'DebitAmt' -> 'Debit Amt', 'PrivateIP' -> 'Private IP', 'AParty' -> 'A Party'."""
+    return _CAMEL.sub(" ", text)
+
+
+def _is_header(rows: Sequence[Sequence[object]], index: int) -> bool:
+    """A sentence that names the columns, as in a letter asking for records, is not a header
+    unless data follows it."""
+    cells = [str(c).strip() for c in rows[index] if c not in (None, "")]
+    if len(cells) >= 3 and not cells[-1].endswith(".") and all(len(c.split()) < 6 for c in cells):
+        return True
+    return any(_DATA.search(" ".join(str(c) for c in row)) for row in rows[index + 1 : index + 6])
+
+
 def _any(*words: str) -> re.Pattern[str]:
     return re.compile(r"\b(" + "|".join(words) + r")\b")
 
@@ -23,7 +41,7 @@ _CONCEPTS: dict[str, dict[str, re.Pattern[str]]] = {
         "session": _any("session (start|end)", "bytes (up|down)", "(up|down)link", "start time", "end time"),
     },
     "cdr": {
-        "calling": _any("calling", "caller", "a (party|number|no)", "msisdn", "target( no| number)?"),
+        "calling": _any("calling", "caller", "search value", "a (party|number|no)", "msisdn", "target( no| number)?"),
         "called": _any("called", "b (party|number|no)", "other party", "dial+ed"),
         "duration": _any("dur", "duration"),
         "call_type": _any("call type", "type", "direction"),
@@ -37,7 +55,10 @@ _CONCEPTS: dict[str, dict[str, re.Pattern[str]]] = {
         "date": _any("date"),
     },
     "caf": {
-        "name": _any("(subscriber|customer|holder|applicant)( s)? name", "name of (subscriber|customer|applicant)"),
+        "name": re.compile(
+            r"\b(subscriber|customer|holder|applicant)( s)? name\b|\bname of( the)? (subscriber|customer|applicant)\b"
+            r"|(^|\|) ?name ?(\||$)"
+        ),
         "family": _any("father", "spouse", "husband", "guardian"),
         "birth": _any("dob", "date of birth"),
         "address": _any("address"),
@@ -61,10 +82,10 @@ def detect_record_type(rows: Sequence[Sequence[object]]) -> tuple[RecordType, in
     """(type, index of the header row). Rows above the header are normal in operator exports."""
     best: tuple[int, RecordType, int | None] = (0, "other", None)
     for index, row in enumerate(rows[:HEADER_SEARCH_ROWS]):
-        line = " | ".join("" if cell is None else str(cell) for cell in row).lower()
+        line = " | ".join("" if cell is None else split_camel(str(cell)) for cell in row).lower()
         line = _NOT_WORD.sub(" ", line)
         for kind, concepts in _CONCEPTS.items():
             hits = {name for name, pattern in concepts.items() if pattern.search(line)}
-            if _is(kind, hits) and len(hits) > best[0]:
+            if _is(kind, hits) and len(hits) > best[0] and _is_header(rows, index):
                 best = (len(hits), kind, index)  # type: ignore[assignment]
     return best[1], best[2]

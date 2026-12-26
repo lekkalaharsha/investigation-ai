@@ -20,11 +20,13 @@ CREATE TABLE cases (
     description text NOT NULL,
     status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
     evidence_folder text,
+    scan_complete boolean NOT NULL DEFAULT true,
     last_activity_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX cases_crime_no_key ON cases (owner_id, lower(crime_no));
+CREATE UNIQUE INDEX cases_crime_no_key ON cases
+    (owner_id, lower(district), lower(station), lower(crime_no));
 
 CREATE TABLE files (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

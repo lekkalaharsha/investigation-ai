@@ -80,7 +80,7 @@ class CaseService:
             self._audit.append("case_updated", user_id=who.user_id, case_id=case_id)
 
     def set_status(self, who: Principal, case_id: str, status: str) -> None:
-        with self._change(who, case_id, even_closed=True) as (c, case):
+        with self._scan_lock(case_id), self._change(who, case_id, even_closed=True) as (c, case):
             if case["status"] == status:
                 return
             c.execute(
@@ -95,7 +95,8 @@ class CaseService:
             rows = c.execute(
                 text(
                     "SELECT id::text, crime_no, incident_date, station, district, status, last_activity_at,"
-                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND f.folder = cases.evidence_folder AND integrity <> 'changed')"
+                    " (SELECT count(*) FROM files f WHERE f.case_id = cases.id AND f.folder = cases.evidence_folder AND integrity <> 'changed'"
+                    " AND (sha256 IS NOT NULL OR integrity IN ('ok', 'unverified')))"
                     " AS files FROM cases ORDER BY last_activity_at DESC, crime_no"
                 )
             )
@@ -124,7 +125,7 @@ class CaseService:
         if not reload or (who.session_id, case_id) not in self._opened:
             self._audit.append("case_opened", user_id=who.user_id, case_id=case_id)
             self._opened.add((who.session_id, case_id))
-        shown = (*DETAILS, "status", "evidence_folder", "last_activity_at")
+        shown = (*DETAILS, "status", "evidence_folder", "last_activity_at", "scan_complete")
         extra = {"parse_job": dict(job) if job else None, "folder_fixed": fixed}
         return {"id": case_id} | {k: case[k] for k in shown} | extra
 
@@ -174,6 +175,11 @@ class CaseService:
 
     def assign_folder(self, who: Principal, case_id: str, path: str) -> dict[str, int]:
         """The officer chose this folder by hand (FR-2.2). Scans it straight away (FR-3.1)."""
+        with self._scan_lock(case_id):
+            self._assign(who, case_id, path)
+            return self._scan(who, case_id)
+
+    def _assign(self, who: Principal, case_id: str, path: str) -> None:
         with self._change(who, case_id) as (c, case):
             problem = folder_problem(path, self._app_folder)
             if problem:
@@ -204,7 +210,6 @@ class CaseService:
                 )
                 action = "folder_changed" if case["evidence_folder"] else "folder_assigned"
                 self._audit.append(action, user_id=who.user_id, case_id=case_id)
-        return self.scan(who, case_id)
 
     def _move(self, c: Connection, who: Principal, case_id: str, old: str, new: Path) -> None:
         """After an import the folder is fixed, unless it is the same files at a new place, such as a
@@ -237,32 +242,64 @@ class CaseService:
 
     def scan(self, who: Principal, case_id: str) -> dict[str, int]:
         """Lists and hashes every file, then waits: nothing is parsed (FR-3.2, 3.3)."""
+        with self._scan_lock(case_id):
+            return self._scan(who, case_id)
+
+    @contextmanager
+    def _scan_lock(self, case_id: str) -> Iterator[None]:
+        """One at a time: a folder is not changed and a case is not closed while its files are read."""
         with self._engine.connect() as guard:
             key = {"k": f"scan {case_id}"}
             if not guard.execute(text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"), key).scalar():
                 raise AppError(409, "scan_running")
             try:
-                return self._scan(who, case_id)
+                yield
             finally:
                 guard.execute(text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"), key)
 
     def _scan(self, who: Principal, case_id: str) -> dict[str, int]:
-        with self._change(who, case_id) as (_, case):
+        with self._change(who, case_id) as (c, case):
             if not case["evidence_folder"]:
                 raise AppError(409, "no_folder")
             problem = folder_problem(case["evidence_folder"], self._app_folder)
             if problem:
                 raise AppError(409, problem)
+            c.execute(
+                text("UPDATE cases SET scan_complete = false WHERE id = CAST(:id AS uuid)"), {"id": case_id}
+            )
             self._audit.append("scan_started", user_id=who.user_id, case_id=case_id)
         folder: str = case["evidence_folder"]
         seen: list[str] = []
+        closed_folders: list[str] = []
         changed = 0
         for found in scan_folder(Path(folder), exclude=[self._app_folder]):
             # One transaction per file, so the officer sees progress and nothing is lost on a crash.
             with as_officer(self._engine, who.user_id) as c:
                 changed += self._record(c, who, case_id, folder, found)
             seen.append(found.rel_path)
+            if found.status == "unreadable" and found.sha256 is None:
+                closed_folders.append(found.rel_path.rstrip("/") + "/")
         with self._change(who, case_id) as (c, _):
+            # What is inside a folder that cannot be opened was not seen, which is not the same as gone.
+            for prefix in closed_folders:
+                c.execute(
+                    text(
+                        "UPDATE files SET integrity = 'unverified', last_checked_at = :n WHERE"
+                        " case_id = CAST(:id AS uuid) AND folder = :folder AND integrity = 'ok'"
+                        " AND starts_with(rel_path, :p)"
+                    ),
+                    {"id": case_id, "folder": folder, "p": prefix, "n": self._clock()},
+                )
+                seen += c.execute(
+                    text(
+                        "SELECT rel_path FROM files WHERE case_id = CAST(:id AS uuid) AND folder = :folder"
+                        " AND starts_with(rel_path, :p)"
+                    ),
+                    {"id": case_id, "folder": folder, "p": prefix},
+                ).scalars()
+            c.execute(
+                text("UPDATE cases SET scan_complete = true WHERE id = CAST(:id AS uuid)"), {"id": case_id}
+            )
             c.execute(
                 text(
                     "UPDATE files SET integrity = 'missing', last_checked_at = :n, updated_at = now()"
@@ -274,6 +311,7 @@ class CaseService:
             rows = c.execute(
                 text(
                     "SELECT status, integrity FROM files WHERE case_id = CAST(:id AS uuid) AND folder = :folder"
+                    " AND (sha256 IS NOT NULL OR integrity IN ('ok', 'unverified'))"
                 ),
                 {"id": case_id, "folder": folder},
             ).all()
@@ -338,15 +376,18 @@ class CaseService:
                     "SELECT id::text, rel_path, size, mtime, sha256, first_read_at, last_checked_at, kind,"
                     " detected_type::text, record_type::text, type_corrected_by IS NOT NULL AS type_corrected,"
                     " status, status_reason, integrity FROM files WHERE case_id = CAST(:id AS uuid)"
-                    " AND folder = :folder ORDER BY rel_path, first_read_at"
+                    " AND folder = :folder AND (sha256 IS NOT NULL OR integrity IN ('ok', 'unverified')) ORDER BY rel_path, first_read_at"
                 ),
                 {"id": case_id, "folder": folder},
             )
             files = [dict(r) for r in rows.mappings()]
         # The shortest name counts as the original of identical files, so "x.csv" wins over "x copy.csv".
         first: dict[str, str] = {}
-        for f in sorted(files, key=lambda f: (len(f["rel_path"]), f["rel_path"])):
-            if f["integrity"] == "ok" and f["sha256"]:
+        imported = ("queued", "parsed")  # an imported file stays the original of its copies
+        for f in sorted(
+            files, key=lambda f: (f["status"] not in imported, len(f["rel_path"]), f["rel_path"])
+        ):
+            if f["sha256"] and (f["integrity"] == "ok" or f["status"] in imported):
                 original = first.setdefault(f["sha256"], f["rel_path"])
                 f["same_as"] = original if original != f["rel_path"] else None
             else:
@@ -387,6 +428,8 @@ class CaseService:
         if not ids:
             raise AppError(422, "nothing_selected")
         with self._change(who, case_id) as (c, case):
+            if not case["scan_complete"]:
+                raise AppError(409, "scan_incomplete")
             rows = c.execute(
                 text(
                     "SELECT status, integrity, sha256 FROM files WHERE case_id = CAST(:id AS uuid)"

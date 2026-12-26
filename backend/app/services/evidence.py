@@ -20,6 +20,7 @@ from app.logging_setup import get_logger
 from app.parsers.classify import classify
 
 MAX_FILES = 5000
+_SYSTEM_FOLDERS = {"$recycle.bin", "system volume information"}
 _CHUNK = 1024 * 1024
 _REMOTE_DRIVE = 4
 _LINK_TAGS = {0xA000000C, 0xA0000003}  # symbolic link, junction
@@ -76,10 +77,28 @@ def folder_problem(path: str, app_folder: Path) -> str | None:
     return None
 
 
+def file_below(folder: Path, rel_path: str) -> str | None:
+    """The path of a file inside `folder`, or None. Each step is looked at without following it, so a
+    folder that was swapped for a link after the scan cannot lead somewhere else."""
+    path = folder
+    for part in rel_path.split("/"):
+        path = path / part
+        try:
+            info = os.lstat(long_path(path))
+        except OSError:
+            return None
+        if _is_link(info) or getattr(info, "st_file_attributes", 0) & _ONLINE_ONLY:
+            return None
+    return long_path(path) if stat.S_ISREG(info.st_mode) else None
+
+
 def sha256_of(folder: Path, rel_path: str) -> str | None:
     """None when the file is not there or cannot be read."""
+    path = file_below(folder, rel_path)
+    if path is None:
+        return None
     try:
-        with open(long_path(folder.joinpath(*rel_path.split("/"))), "rb") as f:
+        with open(path, "rb") as f:
             return hashlib.file_digest(f, "sha256").hexdigest()
     except OSError:
         return None
@@ -101,7 +120,11 @@ def scan_folder(folder: Path, exclude: Iterable[Path] = ()) -> Iterator[Found]:
     if len(entries) > MAX_FILES:
         raise AppError(422, "too_many_files")
     for path, rel_path, problem in sorted(entries, key=lambda e: e[1]):
-        yield _problem(path, rel_path, *problem) if problem else _read(path, rel_path)
+        shown = rel_path.encode("utf-8", "replace").decode()
+        if shown != rel_path:  # a name that is not valid text cannot be stored or opened later
+            yield _problem(path, shown, "unreadable", "bad_name")
+        else:
+            yield _problem(path, rel_path, *problem) if problem else _read(path, rel_path)
 
 
 def _walk(folder: str, prefix: str, skip: set[str]) -> Iterator[tuple[str, str, tuple[str, str] | None]]:
@@ -123,6 +146,8 @@ def _walk(folder: str, prefix: str, skip: set[str]) -> Iterator[tuple[str, str, 
             continue
         if is_link:
             yield e.path, rel_path, ("unsupported", "link_not_followed")
+        elif is_folder and not prefix and e.name.lower() in _SYSTEM_FOLDERS:
+            yield e.path, rel_path, ("unsupported", "system_folder")
         elif is_folder:
             yield from _walk(e.path, rel_path + "/", skip)
         elif getattr(info, "st_file_attributes", 0) & _ONLINE_ONLY:
@@ -132,15 +157,21 @@ def _walk(folder: str, prefix: str, skip: set[str]) -> Iterator[tuple[str, str, 
             yield e.path, rel_path, None
 
 
+def _time(seconds: float) -> datetime:
+    """A damaged or zeroed time stamp must not stop the scan."""
+    try:
+        return datetime.fromtimestamp(seconds, UTC)
+    except (OverflowError, OSError, ValueError):
+        return datetime.fromtimestamp(0, UTC)
+
+
 def _problem(path: str, rel_path: str, status: str, reason: str) -> Found:
     try:
         info = os.stat(path, follow_symlinks=False)
         size, mtime = info.st_size, info.st_mtime
     except OSError:
         size, mtime = 0, 0.0
-    return Found(
-        rel_path, size, datetime.fromtimestamp(mtime, UTC), None, "unsupported", "unknown", status, reason
-    )
+    return Found(rel_path, size, _time(mtime), None, "unsupported", "unknown", status, reason)
 
 
 def _read(path: str, rel_path: str) -> Found:
@@ -152,7 +183,7 @@ def _read(path: str, rel_path: str) -> Found:
             while chunk := f.read(_CHUNK):
                 digest.update(chunk)
                 size += len(chunk)
-            mtime = datetime.fromtimestamp(before.st_mtime, UTC)
+            mtime = _time(before.st_mtime)
             try:
                 c = classify(f)
                 result = (c.kind, c.record_type, c.status, c.reason)

@@ -5,7 +5,6 @@ again. Nothing here runs unless an officer confirmed those files (FR-3.3).
 """
 
 import json
-import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +19,7 @@ from app.parsers.fields import FIELDS, header_key, is_complete
 from app.services.audit import AuditLog
 from app.services.auth import Principal
 from app.services.cases import as_officer
-from app.services.evidence import folder_problem, long_path
+from app.services.evidence import file_below, folder_problem
 
 __all__ = ["ImportService", "read_here", "read_in_child"]
 
@@ -81,7 +80,10 @@ class ImportService:
         for job in jobs:
             if self._stopping:
                 return
-            self._run(job.job_id, job.officer_id)
+            try:
+                self._run(job.job_id, job.officer_id)
+            except Exception:  # one job that cannot run must not hold back the others
+                log.exception("job_failed")
 
     def _run(self, job_id: str, officer: str) -> None:
         with as_officer(self._engine, officer) as c:
@@ -96,7 +98,11 @@ class ImportService:
             return
         ids = job.params["file_ids"]
         for file_id in ids:
-            self._import(officer, job.case_id, job_id, file_id)
+            try:
+                self._import(officer, job.case_id, job_id, file_id)
+            except Exception:  # its transaction was rolled back: record the failure and go on
+                log.exception("import_failed")
+                self._give_up(officer, job.case_id, file_id)
             if self._stopping:
                 return
         with as_officer(self._engine, officer) as c:
@@ -114,6 +120,23 @@ class ImportService:
                 case_id=job.case_id,
                 source_ref=job_id,
                 payload={"files": len(ids), "failed": failed},
+            )
+
+    def _give_up(self, officer: str, case_id: str, file_id: str) -> None:
+        with as_officer(self._engine, officer) as c:
+            c.execute(
+                text(
+                    "UPDATE files SET status = 'failed', status_reason = 'import_failed', updated_at = now()"
+                    " WHERE id = CAST(:f AS uuid) AND status = 'queued'"
+                ),
+                {"f": file_id},
+            )
+            self._audit.append(
+                "file_parse_failed",
+                user_id=officer,
+                case_id=case_id,
+                source_ref=file_id,
+                payload={"reason": "import_failed"},
             )
 
     def _import(self, officer: str, case_id: str, job_id: str, file_id: str) -> None:
@@ -147,8 +170,8 @@ class ImportService:
         problem = folder_problem(folder, self._app_folder)
         if problem:
             return {"error": problem}
-        path = long_path(Path(folder, *rel_path.split("/")))
-        if not os.path.isfile(path) or os.path.islink(path):
+        path = file_below(Path(folder), rel_path)
+        if path is None:
             return {"error": "file_missing"}
         try:
             return self._read({"path": path, "record_type": record_type, "mapping": None, "saved": saved})
@@ -198,8 +221,8 @@ class ImportService:
             "rows_ok": len(records),
             "rows_rejected": len(rejected),
             "warnings": result.get("warnings", {}),
-            "header": result.get("header"),
-            "sample": result.get("sample", []),
+            "header": _clean(result.get("header")),
+            "sample": _clean(result.get("sample", [])),
             "finished_at": self._clock().isoformat(),
         }
         _insert(c, "import_runs", [run])
@@ -309,6 +332,8 @@ def _need_case(c: Connection, case_id: str) -> Any:
 
 def _clean(value: Any) -> Any:
     """PostgreSQL text cannot hold the NUL character that damaged files contain."""
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
     return value.replace("\x00", "") if isinstance(value, str) else value
 
 
@@ -334,7 +359,7 @@ def _entities(record_type: str, records: list[dict[str, Any]]) -> list[dict[str,
     found: dict[tuple[str, str], dict[str, Any]] = {}
     for record in records:
         for name, kind in _ENTITIES.get(record_type, []):
-            value = _clean(record.get(name) or "").strip()
+            value = _clean(record.get(name) or "").strip()[:200]  # an index entry has a size limit
             if kind in ("name", "vpa"):
                 value = " ".join(value.lower().split())
             if not value or (kind == "phone" and not (value.isdigit() and len(value) >= 10)):

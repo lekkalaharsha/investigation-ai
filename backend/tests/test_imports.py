@@ -2,6 +2,8 @@
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from test_cases_api import assign, confirm, files, new_case
 
 from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
+from app.services.evidence import sha256_of
 from app.services.imports import ImportService, read_here, read_in_child
 
 Headers = dict[str, str]
@@ -237,3 +240,57 @@ def test_the_separate_reader_process_gives_the_same_result() -> None:
         "saved": [],
     }
     assert read_in_child(request) == read_here(request)
+
+
+def test_a_file_that_cannot_be_stored_fails_alone_and_the_job_ends(
+    client: TestClient, officer: Headers, confirmed: str, make_importer: Any
+) -> None:
+    def impossible(request: dict[str, Any]) -> dict[str, Any]:
+        result = read_here(request)
+        if request["path"].endswith("notes.txt"):
+            result["records"][0]["row_no"] = "not a number"
+        return result
+
+    make_importer(impossible).run_pending()
+    got = imports_of(client, officer, confirmed)
+    assert (got["notes.txt"]["status"], got["notes.txt"]["reason"]) == ("failed", "import_failed")
+    assert got["cdr_alpha.csv"]["status"] == "parsed"
+    assert client.get(f"/api/cases/{confirmed}", headers=officer).json()["parse_job"]["status"] == "done"
+
+
+def test_odd_characters_and_very_long_values_are_stored(
+    client: TestClient, officer: Headers, tmp_path: Path, importer: ImportService, pg: EmbeddedPostgres
+) -> None:
+    folder = tmp_path / "odd"
+    folder.mkdir()
+    header = "A Party,B Party,Date,Duration,No\x00te\n"
+    row = f"6000100001,6000100002,01-09-2026,5,{'x' * 20}\n"
+    (folder / "a.csv").write_text(header + row, encoding="utf-8")
+    (folder / "b.csv").write_text(
+        "Mobile No,Subscriber Name,Address\n6000100001," + "name " * 3000 + ",x\n", encoding="utf-8"
+    )
+    case_id = new_case(client, officer)
+    assign(client, officer, case_id, folder)
+    confirm(client, officer, case_id, [f["id"] for f in files(client, officer, case_id).values()])
+    importer.run_pending()
+    assert {f["status"] for f in imports_of(client, officer, case_id).values()} == {"parsed"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows junctions")
+def test_a_folder_swapped_for_a_link_is_not_followed(
+    client: TestClient, officer: Headers, tmp_path: Path, importer: ImportService
+) -> None:
+    folder, elsewhere = tmp_path / "f", tmp_path / "elsewhere"
+    for base in (folder / "sub", elsewhere):
+        base.mkdir(parents=True)
+        (base / "a.csv").write_text("A Party,B Party,Date\n6000100001,6000100002,01-09-2026\n", "utf-8")
+    case_id = new_case(client, officer)
+    assign(client, officer, case_id, folder)
+    confirm(client, officer, case_id, [files(client, officer, case_id)["sub/a.csv"]["id"]])
+    shutil.rmtree(folder / "sub")
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(folder / "sub"), str(elsewhere)], check=True, capture_output=True
+    )
+    importer.run_pending()
+    assert imports_of(client, officer, case_id)["sub/a.csv"]["reason"] == "file_missing"
+    assert sha256_of(folder, "sub/a.csv") is None

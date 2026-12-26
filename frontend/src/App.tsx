@@ -95,7 +95,10 @@ export function App() {
   const logout = () => post("/auth/logout").then(leave, leave);
   return (
     <>
-      {locked && <Lock user={user} done={() => setLocked(false)} logout={logout} />}
+      {locked && <Lock user={user} done={() => {
+            setLocked(false);
+            window.dispatchEvent(new Event("unlocked"));
+          }} logout={logout} />}
       <div className="shell" hidden={locked}>
         <header>
           <strong className="brand">InvestigationAI</strong>

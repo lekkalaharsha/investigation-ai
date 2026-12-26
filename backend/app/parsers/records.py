@@ -144,6 +144,9 @@ def _tables(
         out.error = "unknown_layout"
         return
     rows, header_at, columns = table
+    unread = sum(other is not rows and any(map(any, other)) for other in sheets)
+    if unread:
+        out.warnings["sheets_not_read"] = unread
     header = rows[header_at]
     while header and not header[-1]:
         header = header[:-1]

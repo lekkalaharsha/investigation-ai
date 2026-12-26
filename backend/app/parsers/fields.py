@@ -4,10 +4,12 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from app.core.record_type import split_camel
+
 # field -> the header texts it may appear under, after `header_key`
 _ALIASES: dict[str, dict[str, str]] = {
     "cdr": {
-        "a_party": r"(calling|a) (party|number|no)( number| no)?|caller( no| number)?|target( no| number)?|msisdn",
+        "a_party": r"(calling|a) (party|number|no)( number| no)?|caller( no| number)?|target( no| number)?|msisdn|search value",
         "b_party": r"(called|other|b) (party|number|no)( number| no)?|diall?ed (number|no)|connected number",
         "date": r"(call )?date",
         "time": r"(call )?time|call start time|start time",
@@ -34,7 +36,7 @@ _ALIASES: dict[str, dict[str, str]] = {
     },
     "caf": {
         "msisdn": r"mobile( no| number)?|msisdn|phone( no| number)?|telephone( no| number)?",
-        "name": r"(subscriber|customer|applicant|holder)( s)? name|name of (subscriber|customer|applicant)|name",
+        "name": r"(subscriber|customer|applicant|holder)( s)? name|name of( the)? (subscriber|customer|applicant)|name",
         "father_spouse": r"(father|husband|guardian)( s)?( name| spouse name)?|spouse( name)?|father spouse( name)?",
         "dob": r"dob|date of birth",
         "address": r"(local |permanent |residential )?address",
@@ -76,7 +78,7 @@ _NOT_WORD = re.compile(r"[^a-z0-9]+")
 
 def header_key(cell: str) -> str:
     """'Duration(s)' -> 'duration s', 'Withdrawal (INR)' -> 'withdrawal'."""
-    key = _NOT_WORD.sub(" ", cell.lower().replace("&", " and ")).strip()
+    key = _NOT_WORD.sub(" ", split_camel(cell).lower().replace("&", " and ")).strip()
     return re.sub(r"( in)? (inr|rs|rupees)$", "", key)
 
 

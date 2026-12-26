@@ -12,7 +12,7 @@ import pypdfium2 as pdfium
 import xlrd
 
 from app.parsers.classify import PDF_LOCK, zip_problem
-from app.parsers.text import DELIMITERS, encoding_of, table_delimiter
+from app.parsers.text import DELIMITERS, clean, encoding_of, table_delimiter
 
 # Far above any real evidence file. They stop a crafted file before it is turned into rows.
 MAX_ROWS = 1_000_000
@@ -82,15 +82,13 @@ def _xlsx(f: IO[bytes]) -> list[Rows]:
         if len(book.worksheets) > MAX_SHEETS:
             raise ReadError("too_many_rows")
         budget = _Budget()
-        return [
-            budget.take(
-                [cell(v) for v in r]
-                for r in s.iter_rows(
-                    max_col=min(s.max_column or MAX_COLUMNS + 1, MAX_COLUMNS + 1), values_only=True
-                )
-            )
-            for s in book.worksheets
-        ]
+        tables = []
+        for sheet in book.worksheets:
+            sheet.reset_dimensions()  # some writers state a wrong size, which would cut off columns
+            rows = budget.take([cell(v) for v in r] for r in sheet.iter_rows(values_only=True))
+            width = max(map(len, rows), default=0)
+            tables.append([row + [""] * (width - len(row)) for row in rows])
+        return tables
     except ReadError:
         raise
     except Exception as e:  # openpyxl raises many kinds of errors for damaged workbooks
@@ -120,7 +118,7 @@ def _delimited(data: bytes) -> Rows:
     encoding = encoding_of(data[: 256 * 1024])
     if encoding is None:
         raise ReadError("unknown_format")
-    text = data.decode(encoding, errors="replace")
+    text = clean(data.decode(encoding, errors="replace"))
     delimiter = table_delimiter(text[: 256 * 1024]) or max(DELIMITERS, key=text[:4096].count)
     source = io.StringIO(text, newline=None)  # one line at a time, so the limit stops the work early
     return _Budget().take([c.strip() for c in row] for row in csv.reader(source, delimiter=delimiter))

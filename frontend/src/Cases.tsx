@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, patch, post } from "./api";
 import { Field, useForm } from "./Entry";
+import { Imports } from "./Imports";
 import { ACTIONS, type Bilingual, ErrorNote, REASONS, RECORD_TYPES, STATUSES, T, day, size, time } from "./text";
 
 type CaseRow = {
@@ -17,7 +18,8 @@ type CaseDetails = CaseRow & {
   description: string;
   evidence_folder: string | null;
   folder_fixed: boolean;
-  parse_job: { id: string; status: string; files: number } | null;
+  scan_complete: boolean;
+  parse_job: { id: string; status: string; files: number; done: number } | null;
 };
 export type EvidenceFile = {
   id: string;
@@ -145,6 +147,22 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
   );
   useEffect(() => void load(false), [load]);
   useEffect(() => {
+    // The screen may have locked while a long check was running: read the result after unlocking.
+    const again = () => {
+      setError("");
+      void load();
+    };
+    window.addEventListener("unlocked", again);
+    return () => window.removeEventListener("unlocked", again);
+  }, [load]);
+  // While files are being imported, look again every second and a half.
+  const importing = details?.parse_job?.status === "queued" || details?.parse_job?.status === "running";
+  useEffect(() => {
+    if (!importing) return;
+    const timer = setInterval(() => void load(), 1500);
+    return () => clearInterval(timer);
+  }, [importing, load]);
+  useEffect(() => {
     if (!scanning) return;
     const timer = setInterval(loadFiles, 1000);
     return () => clearInterval(timer);
@@ -216,6 +234,11 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
           rescan={() => read(() => post(`/cases/${id}/scan`))}
         />
       )}
+      <Imports
+        caseId={id}
+        stamp={`${details.parse_job?.id}${details.parse_job?.status}${details.parse_job?.done}`}
+        changed={() => void load()}
+      />
       <History id={id} />
     </main>
   );
@@ -340,6 +363,16 @@ function Inventory(p: {
         </div>
       </div>
       <ErrorNote code={error} />
+      {!p.details.scan_complete && !p.scanning && (
+        <p className="note bad" role="alert">
+          <T
+            t={[
+              "கோப்புறைச் சரிபார்ப்பு முடியவில்லை. பட்டியல் முழுமையற்றது; மீண்டும் சரிபார்க்கவும்.",
+              "The folder check did not finish. This list may be incomplete: check the folder again.",
+            ]}
+          />
+        </p>
+      )}
       {changed && (
         <p className="note bad" role="alert">
           <T

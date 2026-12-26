@@ -137,10 +137,10 @@ def _zip(f: IO[bytes]) -> Classified:
     try:
         f.seek(0)
         book = openpyxl.load_workbook(f, read_only=True, data_only=True, keep_links=False)
-        sheets = [
-            [list(r) for r in s.iter_rows(max_row=HEADER_SEARCH_ROWS, values_only=True)]
-            for s in book.worksheets
-        ]
+        sheets = []
+        for s in book.worksheets:
+            s.reset_dimensions()  # some writers state a wrong size, which would cut off columns
+            sheets.append([list(r) for r in s.iter_rows(max_row=HEADER_SEARCH_ROWS, values_only=True)])
     except Exception:  # openpyxl raises many kinds of errors for damaged workbooks
         return _unreadable("xlsx", "damaged_file")
     return _tables("xlsx", sheets)
