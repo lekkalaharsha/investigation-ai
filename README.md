@@ -40,3 +40,9 @@ and anonymised export only. No cloud, no external API, no server.
 - **Stack:** pywebview + FastAPI + bundled PostgreSQL 16 + bundled llama.cpp (no Docker) — ADR-0001.
 - **Model:** chosen by benchmark at M3.0 among 3–4B (CPU tier) and 7–9B (8 GB GPU tier) candidates, not by preference.
 - **Known gaps:** Tamil/Tanglish question phrasing needs native review; synthetic data is cleaner than real exports; ask the organisers for redacted samples (`docs/08_REVIEW.md`).
+
+## Using and testing
+- Manuals: `docs/manuals/` (officer, admin, deployment)
+- What does not work yet: `docs/KNOWN_LIMITATIONS.md`
+- Model evaluation on a GPU: `colab/InvestigationAI_GPU_eval.ipynb` (synthetic data only)
+- Benchmark without a model: `make eval-oracle`

@@ -3,17 +3,21 @@
 import csv
 import io
 import json
+from base64 import b64decode
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import UTC
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 
-from app.api.deps import Admin, Anyone, AnyoneEvenLocked, Audit, Auth, Body
+from app.api.deps import Admin, Anyone, AnyoneEvenLocked, Audit, Auth, Body, Chat, Documents, Officer
+from app.core.errors import AppError
+from app.services import anonymise
+from app.tools.registry import TOOLS
 
 router = APIRouter(prefix="/api")
 
@@ -81,6 +85,50 @@ def logout(who: AnyoneEvenLocked, auth: Auth) -> None:
     auth.logout(who)
 
 
+class PasswordChange(Body):
+    current: str = Field(max_length=1000)
+    new: str = Field(max_length=1000)
+
+
+@router.post("/auth/password", status_code=204)
+def change_password(body: PasswordChange, who: Anyone, auth: Auth) -> None:
+    auth.change_password(who, body.current, body.new)
+
+
+# -- assistant and templates (officers) -------------------------------------------------------------
+
+
+@router.get("/assistant")
+def assistant(who: Officer, chat: Chat, request: Request) -> dict[str, Any]:
+    """Whether a model is running, and the analyses that can be picked without one."""
+    host = request.app.state.model_host
+    tools = [
+        {"name": name, "about": tool.about, "fields": list(tool.args.model_fields)}
+        for name, tool in TOOLS.items()
+    ]
+    return {"model": host.state if host else "absent", "release": chat.model()[1], "tools": tools}
+
+
+class Template(Body):
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["report", "letter", "email"]
+    content_base64: str = Field(max_length=3_000_000)
+
+
+@router.get("/templates")
+def templates(who: Officer, documents: Documents) -> list[dict[str, Any]]:
+    return documents.templates(who)
+
+
+@router.post("/templates", status_code=201)
+def save_template(body: Template, who: Officer, documents: Documents) -> dict[str, str]:
+    try:
+        content = b64decode(body.content_base64, validate=True)
+    except ValueError as e:
+        raise AppError(422, "bad_template") from e
+    return {"id": documents.save_template(who, body.name, body.kind, content)}
+
+
 # -- admin ------------------------------------------------------------------------------------------
 
 
@@ -104,6 +152,13 @@ def audit_page(
     who: Admin, audit: Audit, before: int | None = None, limit: Annotated[int, Query(ge=1, le=500)] = 100
 ) -> list[dict[str, Any]]:
     return [asdict(r) for r in audit.page(limit, before)]
+
+
+@router.post("/admin/anonymised-export")
+def anonymised_export(who: Admin, audit: Audit, request: Request) -> Response:
+    filename, data = anonymise.export(request.app.state.engine, audit, who)
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return Response(data, media_type="application/zip", headers=headers)
 
 
 @router.get("/admin/audit/verify")

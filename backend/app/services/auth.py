@@ -86,6 +86,38 @@ class AuthService:
             raise AuthError(409, "username_taken") from e
         return user_id
 
+    def change_password(self, who: Principal, current: str, new: str) -> None:
+        """Own password only. An admin sets an officer's first one and must not stay able to use it."""
+        error: AuthError | None
+        with self._engine.begin() as c:
+            user = (
+                c.execute(
+                    text(
+                        "SELECT id::text, password_hash, failed_logins, locked_until FROM users"
+                        " WHERE id = CAST(:u AS uuid) FOR UPDATE"
+                    ),
+                    {"u": who.user_id},
+                )
+                .mappings()
+                .one()
+            )
+            error = self._check_password(c, user, current, "password_change_failed")
+            if error is None:
+                problem = password_problem(
+                    new, username=who.username, min_length=self._rules.min_password_length
+                )
+                if problem:
+                    raise AuthError(422, problem)
+                c.execute(
+                    text(
+                        "UPDATE users SET password_hash = :h, updated_at = now() WHERE id = CAST(:u AS uuid)"
+                    ),
+                    {"h": self._hasher.hash(new), "u": who.user_id},
+                )
+                self._audit.append("password_changed", user_id=who.user_id)
+        if error:
+            raise error
+
     def list_users(self) -> list[dict[str, Any]]:
         with self._engine.connect() as c:
             rows = c.execute(

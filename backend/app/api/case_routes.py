@@ -2,13 +2,13 @@
 
 from datetime import date
 from typing import Any, Literal
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import Field
 
-from app.api.deps import Body, Cases, Imports, Officer
-from app.core.errors import AppError
+from app.api.deps import Body, Cases, Chat, Documents, Imports, Officer
 
 router = APIRouter(prefix="/api/cases")
 
@@ -121,14 +121,52 @@ def confirm_columns(
     return {"job_id": imports.confirm_columns(who, str(case_id), str(file_id), body.mapping)}
 
 
-# Built in later milestones. The role guard exists from day one.
+# -- chat -------------------------------------------------------------------------------------------
+
+
+class Question(Body):
+    question: str = Field(default="", max_length=2000)
+    tool: str | None = Field(default=None, max_length=40)  # an analysis picked directly, without a model
+    args: dict[str, str | int | float | bool] = Field(default_factory=dict, max_length=12)
+    language: Literal["en", "ta"] | None = None
+
+
+@router.get("/{case_id}/chat")
+def chat_history(case_id: UUID, who: Officer, chat: Chat) -> list[dict[str, Any]]:
+    return chat.history(who, str(case_id))
 
 
 @router.post("/{case_id}/chat")
-def chat(case_id: str, who: Officer) -> None:
-    raise AppError(501, "not_built_yet")
+def ask(case_id: UUID, body: Question, who: Officer, chat: Chat) -> dict[str, Any]:
+    plan = {"tool": body.tool, "args": body.args} if body.tool else None
+    return chat.ask(who, str(case_id), body.question, plan=plan, language=body.language)
+
+
+# -- documents --------------------------------------------------------------------------------------
+
+
+class Generate(Body):
+    kind: Literal["report", "letter", "email"]
+    template_id: UUID | None = None
+    fields: dict[str, str] = Field(default_factory=dict, max_length=40)
+
+
+@router.get("/{case_id}/documents")
+def list_documents(case_id: UUID, who: Officer, documents: Documents) -> list[dict[str, Any]]:
+    return documents.listing(who, str(case_id))
 
 
 @router.post("/{case_id}/documents")
-def generate_document(case_id: str, who: Officer) -> None:
-    raise AppError(501, "not_built_yet")
+def generate_document(case_id: UUID, body: Generate, who: Officer, documents: Documents) -> dict[str, Any]:
+    template = str(body.template_id) if body.template_id else None
+    return documents.generate(who, str(case_id), body.kind, template, body.fields)
+
+
+@router.get("/{case_id}/documents/{document_id}")
+def download_document(case_id: UUID, document_id: UUID, who: Officer, documents: Documents) -> Response:
+    filename, data = documents.read(who, str(case_id), str(document_id))
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )

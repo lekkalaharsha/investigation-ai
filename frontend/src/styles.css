@@ -157,3 +157,12 @@ form.columns select { font: 14px/1.4 var(--body); padding: 5px; width: 100%; }
   .side { border-left: 0; padding-left: 0; }
   .chain li { grid-template-columns: 1fr 1fr; }
 }
+
+.talk { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; width: 100%; }
+.talk li { display: grid; gap: 4px; padding: 10px 14px; background: var(--sheet); border-left: 4px solid var(--rule); }
+.talk li.officer { border-left-color: var(--ink); }
+.talk .said { white-space: pre-wrap; max-width: 90ch; overflow-wrap: anywhere; }
+form.ask { width: 100%; }
+.case section form.columns, .case section form.ask { width: 100%; }
+.password { margin: 28px; }
+.password form { margin-top: 14px; max-width: 640px; }

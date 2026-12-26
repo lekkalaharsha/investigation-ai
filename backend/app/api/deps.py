@@ -9,6 +9,8 @@ from app.api.security import RequireRole
 from app.services.audit import AuditLog
 from app.services.auth import AuthService, Principal
 from app.services.cases import CaseService
+from app.services.chat import ChatService
+from app.services.documents import DocumentService
 from app.services.imports import ImportService
 
 Officer = Annotated[Principal, Depends(RequireRole("io"))]
@@ -37,6 +39,18 @@ def _imports(request: Request) -> ImportService:
     return service
 
 
+def _chat(request: Request) -> ChatService:
+    service: ChatService = request.app.state.chat
+    return service
+
+
+def _documents(request: Request) -> DocumentService:
+    service: DocumentService = request.app.state.documents
+    return service
+
+
+Chat = Annotated[ChatService, Depends(_chat)]
+Documents = Annotated[DocumentService, Depends(_documents)]
 Auth = Annotated[AuthService, Depends(_auth)]
 Audit = Annotated[AuditLog, Depends(_audit)]
 Cases = Annotated[CaseService, Depends(_cases)]

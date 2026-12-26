@@ -21,6 +21,8 @@ from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
 from app.services.cases import CaseService
+from app.services.chat import ChatService
+from app.services.documents import DocumentService
 from app.services.imports import ImportService, read_here
 
 block_outbound()
@@ -94,7 +96,7 @@ def db(migrated: Database, pg: EmbeddedPostgres) -> Database:
     with superuser(pg) as c:
         c.execute("SET session_replication_role = replica")
         c.execute(
-            "TRUNCATE audit_log, sessions, users, cases, files, jobs, layouts, import_runs, rejected_rows,"
+            "TRUNCATE audit_log, sessions, users, cases, files, jobs, layouts, import_runs, rejected_rows, chat_messages, templates, documents,"
             " cdr_records, ipdr_sessions, caf_subscribers, bank_transactions, other_documents, entity_index"
         )
         c.execute("ALTER SEQUENCE audit_log_seq RESTART")
@@ -134,9 +136,13 @@ def client(db: Database, audit: AuditLog, clock: Clock, tmp_path: Path) -> TestC
     auth = AuthService(db.app, audit, settings.app, clock=clock)
     cases = CaseService(db.app, audit, tmp_path / "app data", clock=clock)
     imports = ImportService(db.app, audit, tmp_path / "app data", clock=clock)
+    rules = settings.analysis
+    chat = ChatService(db.app, audit, cases, rules, clock=clock)
+    documents = DocumentService(db.app, audit, cases, rules, tmp_path / "app data" / "documents", clock=clock)
     app = create_app(
-        auth=auth, audit=audit, cases=cases, imports=imports, port=PORT, launch_token=LAUNCH_TOKEN
-    )
+        auth=auth, audit=audit, cases=cases, imports=imports, chat=chat, documents=documents, engine=db.app,
+        port=PORT, launch_token=LAUNCH_TOKEN,
+    )  # fmt: skip
     return TestClient(
         app,
         base_url=f"http://127.0.0.1:{PORT}",

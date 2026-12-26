@@ -23,6 +23,7 @@ EVENTS = {
     "import_failed",
     "job_failed",
     "library_message",
+    "model_start_failed",
     "postgres_initialised",
     "postgres_left_over_stopped",
     "postgres_start_retry",

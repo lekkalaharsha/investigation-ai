@@ -94,8 +94,7 @@ def ask_all(db: Database, officer: Principal, ids: dict[str, str], questions: li
             try:
                 got = answer(
                     ctx, q["text"], model=model, files=names, previous=previous.get(q.get("conv") or ""),
-                    plan=plan_for(q["qid"]) if oracle else None,
-                    language="ta" if q["lang"] == "ta" else "en",
+                    plan=plan_for(q["qid"]) if oracle else None,  # the app detects the language itself
                 )  # fmt: skip
             except ModelError as e:
                 got = Answer(f"model error: {e}", False, q["lang"])

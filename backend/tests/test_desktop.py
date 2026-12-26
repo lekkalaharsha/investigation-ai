@@ -143,7 +143,15 @@ def test_kill_and_relaunch_keeps_accounts_and_audit(running: RunningApp, data: P
         assert again.http.post("/admin/users", headers=head, json=named).status_code == 409
         r = again.http.post("/auth/login", json={"username": PHONE, "password": "p " + ACCOUNT})
         io = {"X-Session": r.json()["session"]}
-        assert again.http.post(chat, headers=io, json={"q": PHONE}).status_code == 501
+        assert again.http.post(chat, headers=io, json={"q": PHONE}).status_code == 422
+        case = {"crime_no": ACCOUNT, "incident_date": "2026-09-01", "station": PHONE, "district": PHONE}
+        case_id = again.http.post("/cases", headers=io, json=case).json()["id"]
+        real = f"/cases/{case_id}/chat"
+        asked = again.http.post(
+            real, headers=io, json={"question": PHONE, "tool": "subscriber", "args": {"number": PHONE}}
+        )
+        assert asked.json()["meta"]["refused"] is True
+        assert again.http.post(real, headers=io, json={"question": PHONE}).status_code == 409
         assert again.http.get("/admin/audit/verify", headers=head).json()["ok"] is True
         entries = again.http.get("/admin/audit", headers=head).json()
         launch_token = again.http.headers["Authorization"].removeprefix("Bearer ")

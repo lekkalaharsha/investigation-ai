@@ -3,6 +3,7 @@ import { Admin } from "./Admin";
 import { Cases } from "./Cases";
 import { get, onSessionChange, post, setSession } from "./api";
 import { Lock, Login, Setup } from "./Entry";
+import { Password } from "./Password";
 import { ROLES, T, ErrorNote } from "./text";
 
 export type User = { username: string; role: string };
@@ -114,6 +115,7 @@ export function App() {
           </button>
         </header>
         {user.role === "admin" ? <Admin /> : <Cases />}
+        <Password />
       </div>
     </>
   );

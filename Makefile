@@ -23,13 +23,13 @@ bench-baselines: data  ## refuse / hallucinate / grep: each MUST fail the gates 
 	  echo "== $$m (expected: FAIL)"; \
 	  $(PY) $(QA)/score_qa.py --gold $(GEN)/gold_qa.jsonl --truth $(GEN)/truth --pred $(GEN)/pred_$$m.jsonl --gate || true; \
 	done
-eval-qa:         ## (M9) product headless over gold questions -> predictions -> scorer
-	cd backend && $(PY) -m app.eval.qa --gold ../$(GEN)/gold_qa.jsonl --cases ../$(GEN) --out ../$(PRED)
-	$(PY) $(QA)/score_qa.py --gold $(GEN)/gold_qa.jsonl --truth $(GEN)/truth --pred $(PRED) --gate
-bench-llm:       ## (M3.0) each candidate in config/models.yaml over gold_qa
-	cd backend && $(PY) -m app.eval.bench_llm --models ../config/models.yaml --gold ../$(GEN)/gold_qa.jsonl
+eval-qa: data    ## model over the gold questions: make eval-qa LLAMA=path MODEL=path [NGL=99]
+	$(PY) $(QA)/run_eval.py --mode llm --llama-bin "$(LLAMA)" --model-file "$(MODEL)" --gpu-layers $(or $(NGL),0)
+bench-llm: eval-qa  ## (M3.0) run once per candidate model; record the choice in docs/adr/0002-model.md
 test: frontend/dist/index.html
 	cd backend && $(PY) -m pytest -q
+eval-oracle: data  ## tools, guard and templates against the gold questions, no model
+	$(PY) $(QA)/run_eval.py --mode oracle
 lint:
 	cd backend && $(PY) -m ruff check . && $(PY) -m ruff format --check . && $(PY) -m mypy app
 	cd frontend && npm run lint

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, get, patch, post } from "./api";
 import { Field, useForm } from "./Entry";
+import { Assistant } from "./Assistant";
+import { Documents } from "./Documents";
 import { Imports } from "./Imports";
 import { ACTIONS, type Bilingual, ErrorNote, REASONS, RECORD_TYPES, STATUSES, T, day, size, time } from "./text";
 
@@ -239,6 +241,8 @@ function CasePage({ id, back }: { id: string; back: () => void }) {
         stamp={`${details.parse_job?.id}${details.parse_job?.status}${details.parse_job?.done}`}
         changed={() => void load()}
       />
+      <Assistant caseId={id} />
+      <Documents caseId={id} closed={closed} />
       <History id={id} />
     </main>
   );

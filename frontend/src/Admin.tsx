@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, download, get, post } from "./api";
+import { ApiError, download, get, post, fetchAndSave } from "./api";
 import { Field, useForm } from "./Entry";
 import { ACTIONS, type Bilingual, ErrorNote, ROLES, T, time } from "./text";
 
@@ -35,6 +35,7 @@ export function Admin() {
       <main>
         <ErrorNote code={error} />
         {tab === "users" ? <Users accounts={accounts} reload={load} /> : <Audit accounts={accounts} />}
+        <Export />
       </main>
     </>
   );
@@ -127,6 +128,32 @@ const PROBLEMS: Record<string, Bilingual> = {
     "The file that records the newest entry was damaged at some point, for example by a power cut, so entries removed at that time cannot be ruled out. The entries shown fit together.",
   ],
 };
+
+function Export() {
+  const [error, setError] = useState("");
+  return (
+    <div className="export">
+      <p>
+        <T
+          t={[
+            "பதிவுகளை அடையாளங்கள் மறைக்கப்பட்ட நிலையில் மட்டுமே ஏற்றுமதி செய்யலாம்.",
+            "Records can leave this computer only with every identifier replaced.",
+          ]}
+        />
+      </p>
+      <ErrorNote code={error} />
+      <button
+        className="quiet"
+        onClick={() => {
+          setError("");
+          fetchAndSave("/admin/anonymised-export", "anonymised.zip").catch(() => setError("internal_error"));
+        }}
+      >
+        <T t={["அடையாளம் மறைத்து ஏற்றுமதி செய்", "Export anonymised records"]} />
+      </button>
+    </div>
+  );
+}
 
 function Audit({ accounts }: { accounts: Account[] }) {
   const [entries, setEntries] = useState<Entry[]>([]);

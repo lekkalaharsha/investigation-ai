@@ -10,8 +10,9 @@ from pathlib import Path
 import uvicorn
 
 from app.api.app import create_app
-from app.config import UI_DIR, load_settings, pg_bin_dir
+from app.config import RESOURCE_ROOT, UI_DIR, load_settings, pg_bin_dir
 from app.db import Database
+from app.llm.host import ModelHost, llama_binary
 from app.logging_setup import configure_logging, get_logger, shutdown_logging
 from app.netguard import block_outbound
 from app.pg.lock import InstanceLock
@@ -19,6 +20,8 @@ from app.pg.manager import EmbeddedPostgres
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
 from app.services.cases import CaseService
+from app.services.chat import ChatService
+from app.services.documents import DocumentService
 from app.services.imports import ImportService
 
 log = get_logger()
@@ -34,6 +37,7 @@ class Runtime:
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._imports: ImportService | None = None
+        self._model_host: ModelHost | None = None
         self._worker: threading.Thread | None = None
         self._stop_worker = threading.Event()
         self.launch_token = secrets.token_urlsafe(32)
@@ -64,7 +68,16 @@ class Runtime:
             cases = CaseService(self._db.app, audit, self._data_root)
             self._imports = ImportService(self._db.app, audit, self._data_root)
             assert self._imports
-            self._serve(auth, audit, cases, settings.app.server.host)
+            host = self._model_host = ModelHost(self._data_root / "models", llama_binary(RESOURCE_ROOT))
+            host.start()
+            chat = ChatService(
+                self._db.app, audit, cases, settings.analysis, model=lambda: (host.model, host.release)
+            )
+            documents = DocumentService(
+                self._db.app, audit, cases, settings.analysis, self._data_root / "documents",
+                release=lambda: host.release,
+            )  # fmt: skip
+            self._serve(auth, audit, cases, settings.app.server.host, chat, documents)
             self._stop_worker.clear()
             self._worker = threading.Thread(target=self._work, name="imports", daemon=True)
             self._worker.start()
@@ -84,7 +97,15 @@ class Runtime:
             except Exception:  # the worker must outlive one bad job
                 log.exception("import_failed")
 
-    def _serve(self, auth: AuthService, audit: AuditLog, cases: CaseService, host: str) -> None:
+    def _serve(
+        self,
+        auth: AuthService,
+        audit: AuditLog,
+        cases: CaseService,
+        host: str,
+        chat: ChatService,
+        documents: DocumentService,
+    ) -> None:
         # Bind first and hand the open socket over, so no other program can take the port in between.
         listener = socket.socket()
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -97,6 +118,10 @@ class Runtime:
             audit=audit,
             cases=cases,
             imports=self._imports,
+            chat=chat,
+            documents=documents,
+            engine=chat.engine,
+            model_host=self._model_host,
             port=self.port,
             launch_token=self.launch_token,
             ui_dir=self._ui_dir,
@@ -131,6 +156,8 @@ class Runtime:
                 self._imports.stop()
             if self._worker:
                 self._worker.join(10)
+            if self._model_host:
+                self._model_host.stop()
             if self._db:
                 self._db.close()
             if self._pg:

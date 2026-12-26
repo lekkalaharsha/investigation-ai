@@ -6,16 +6,20 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import Engine
 from starlette.exceptions import HTTPException
 
 from app.api.case_routes import router as case_router
 from app.api.routes import router
 from app.api.security import LocalOnly
 from app.core.errors import AppError
+from app.llm.host import ModelHost
 from app.logging_setup import get_logger
 from app.services.audit import AuditLog
 from app.services.auth import AuthService
 from app.services.cases import CaseService
+from app.services.chat import ChatService
+from app.services.documents import DocumentService
 from app.services.imports import ImportService
 
 log = get_logger()
@@ -27,6 +31,10 @@ def create_app(
     audit: AuditLog,
     cases: CaseService,
     imports: ImportService,
+    chat: ChatService,
+    documents: DocumentService,
+    engine: Engine,
+    model_host: ModelHost | None = None,
     port: int,
     launch_token: str,
     ui_dir: Path | None = None,
@@ -37,6 +45,10 @@ def create_app(
     app.state.audit = audit
     app.state.cases = cases
     app.state.imports = imports
+    app.state.chat = chat
+    app.state.documents = documents
+    app.state.engine = engine
+    app.state.model_host = model_host
 
     @app.exception_handler(AppError)
     async def known_error(request: Request, e: AppError) -> JSONResponse:

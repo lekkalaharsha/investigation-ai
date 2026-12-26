@@ -202,6 +202,23 @@ def test_columns_are_chosen_and_rejected_rows_are_shown(
     button(page, "All cases")
 
 
+def test_an_analysis_is_answered_with_sources_and_a_report_is_written(page: Page) -> None:
+    page.get_by_role("button", name="TN/CCW/0001/2026").click()
+    page.locator("select[name=tool]").select_option("rapid_transfers")
+    button(page, "Run analysis")
+    expect(page.locator(".talk li.assistant").last).to_contain_text("Credits that were quickly sent on")
+    page.locator(".talk li.assistant summary").last.click()
+    expect(page.locator(".talk li.assistant").last).to_contain_text("bank_A.csv, row")
+    shot(page, "chat")
+    button(page, "Create document")
+    expect(page.get_by_role("button", name=re.compile(r"report_v1\.pdf"))).to_be_visible(timeout=30_000)
+    with page.expect_download() as d:
+        page.get_by_role("button", name=re.compile(r"report_v1\.docx")).click()
+    assert d.value.suggested_filename == "report_v1.docx"
+    shot(page, "documents")
+    button(page, "All cases")
+
+
 def test_reload_keeps_the_app_usable(page: Page) -> None:
     page.reload()
     expect(page.get_by_role("heading", name="Log in")).to_be_visible()
