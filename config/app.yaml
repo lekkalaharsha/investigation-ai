@@ -14,3 +14,4 @@ paths: { cases_output: "%LOCALAPPDATA%/InvestigationAI/outputs", db: "%LOCALAPPD
 languages: [ta, en, mixed]
 network: { allow_outbound: false }       # hard-coded off; doctor and tests assert it
 session_timeout_minutes: 30
+auth: { max_failed_logins: 5, lockout_minutes: 15, min_password_length: 10 }   # FR-1.4

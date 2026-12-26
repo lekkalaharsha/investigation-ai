@@ -1,10 +1,12 @@
 # Windows: run under Git Bash / WSL / `make` from choco. Targets marked (M#) call scripts built in that milestone.
-PY = python
+# Project venv (created by scripts/setup.ps1), never the global tools.
+ROOT := $(CURDIR)
+PY = "$(ROOT)/.venv/Scripts/python.exe"
 QA = benchmarks/qa
 GEN = data/synthetic
 PRED ?= data/preds.jsonl
 
-.PHONY: setup doctor data bench-oracle bench-baselines eval-qa bench-llm test lint dev package
+.PHONY: setup doctor data bench-oracle bench-baselines eval-qa bench-llm test lint ui dev package
 
 setup:           ## one-time (Windows): python venv, deps, folders
 	powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
@@ -29,7 +31,10 @@ bench-llm:       ## (M3.0) each candidate in config/models.yaml over gold_qa
 test:
 	cd backend && $(PY) -m pytest -q
 lint:
-	cd backend && ruff check . && ruff format --check . && mypy app/core
+	cd backend && $(PY) -m ruff check . && $(PY) -m ruff format --check . && $(PY) -m mypy app/core
+	cd frontend && npm run lint
+ui:              ## build the React UI that the desktop window loads
+	cd frontend && npm ci && npm run build
 dev:             ## (M0) backend + vite + pywebview
 	cd backend && $(PY) -m app.desktop --dev
 package:         ## (M9) PyInstaller + bundled PG + llama-server + model release -> installer

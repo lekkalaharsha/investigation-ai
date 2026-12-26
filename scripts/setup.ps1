@@ -15,7 +15,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env; Write-Host "created .e
 
 Say "Python venv + backend deps (skipped until backend/app exists)"
 if (Test-Path backend\app) {
-  python -m venv .venv
+  if (-not (Test-Path .venv)) { python -m venv .venv }
   .\.venv\Scripts\python -m pip install -U pip
   .\.venv\Scripts\python -m pip install -e "backend[dev]"
 } else { Write-Host "backend/app not created yet (M0) - nothing to install" }
